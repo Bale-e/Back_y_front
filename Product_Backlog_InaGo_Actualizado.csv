@@ -1,0 +1,131 @@
+﻿InaGO — Product Backlog,,,,,,,,
+Mapa interactivo 3D del campus INACAP · Historias de usuario por épica y sprint,,,,,,,,
+ID,Épica,Actor,Historia de Usuario,Criterios de Aceptación,Prioridad,Story Points,Sprint,Estado
+HU-01,Gestión de Contenido,Administrador,"Como administrador, quiero gestionar los puntos de interés del mapa, para mantener actualizada la información de salas, servicios y ubicaciones.","- CRUD de puntos de interés
+- Asociar punto a edificio/piso
+- Validar coordenadas 3D en Firestore",Alta,8,Sprint 1,Completado
+HU-02,,Administrador,"Como administrador, quiero administrar las rutas de navegación entre puntos, para que el sistema calcule trayectos correctos dentro del campus.","- CRUD de navigation-paths
+- Definir accesos, giros y waypoints
+- Asociar ruta a piso/edificio",Alta,8,Sprint 1,Completado
+HU-03,,Administrador,"Como administrador, quiero gestionar los edificios registrados en el sistema, para agregar, editar o dar de baja edificios y sus pisos.","- CRUD de edificios y elevaciones
+- Asociar modelo 3D (.obj) por edificio/piso
+- Soporte para Edificios A, B, C, D y G",Alta,5,Sprint 2,Completado
+HU-04,,Administrador,"Como administrador, quiero actualizar la información de salas y servicios, para reflejar cambios de nombre, uso o disponibilidad.","- Edición de nombre/descripción
+- Historial y sincronización directa en Firestore
+- Validación de consistencia de recintos",Media,5,Sprint 2,Completado
+HU-05,Configuración del Sistema,Administrador,"Como administrador, quiero configurar parámetros del mapa (zoom, cámara, colores por piso), para ajustar la experiencia visual sin modificar código.","- Panel de configuración visual
+- Iluminación hemisférica y sombras en BabylonJS
+- Diferenciación cromática por pisos (Pisos pintados)",Media,5,Sprint 3,Completado
+HU-06,Gestión de Contenido,Administrador,"Como administrador, quiero administrar los servicios disponibles (baños, escaleras, accesos), para mantener actualizada su ubicación y estado.","- Marcadores 3D e íconos por tipo de servicio
+- Etiquetas 2D/3D posicionadas en escena
+- Asociar a piso/edificio",Media,5,Sprint 3,Completado
+HU-07,Interacción con el Tótem,Usuario,"Como usuario, quiero interactuar con el tótem táctil, para comenzar a explorar el mapa del campus sin ayuda externa.","- Pantalla táctil responsiva y modo kiosco
+- Soporte de navegación táctil horizontal
+- Nav-Drawer lateral para recintos",Alta,5,Sprint 1,Completado
+HU-08,Navegación del Mapa,Usuario,"Como usuario, quiero navegar el mapa 3D interactivo, para explorar los distintos edificios y pisos del campus.","- Rotación orbital y zoom delimitado
+- Selector dinámico de pisos por edificio
+- Etiquetas de transición entre edificios",Alta,8,Sprint 1,Completado
+HU-09,Búsqueda,Usuario,"Como usuario, quiero buscar un sitio específico por nombre, para llegar directamente a él sin navegar manualmente por el mapa.","- Barra de búsqueda con autocompletado en tiempo real
+- Filtro en tiempo real por coincidencia
+- Enfoque inmediato de cámara sobre la sala",Alta,5,Sprint 2,Completado
+HU-10,,Usuario,"Como usuario, quiero buscar un punto de interés (sala, baño, escalera), para ubicar rápidamente servicios específicos dentro de un edificio.","- Búsqueda categorizada por tipo de punto de interés
+- Resultados agrupados por edificio/piso
+- Menú categorizado en Nav-Drawer",Alta,5,Sprint 2,Completado
+HU-11,Información Detallada,Usuario,"Como usuario, quiero ver información detallada de un punto de interés al seleccionarlo, para conocer su nombre, ubicación y descripción antes de dirigirme a él.","- Panel de detalle sin desenfoque de fondo
+- Datos: nombre, edificio, piso, descripción
+- Botón interactivo 'Cómo llegar'",Alta,5,Sprint 2,Completado
+HU-12,Cálculo de Rutas,Usuario,"Como usuario, quiero calcular una ruta accesible hacia un destino, para desplazarme evitando escaleras u obstáculos si lo requiero.","- Cálculo vía navigation-paths con algoritmo A*
+- Parámetro de penalización para rutas accesibles (rampas/ascensores)
+- Manejo de excepciones y rutas no encontradas",Media,8,Sprint 3,Completado
+HU-13,Visualización de Rutas,Usuario,"Como usuario, quiero visualizar la ruta calculada sobre el mapa 3D, para seguir visualmente el trayecto hasta mi destino.","- Flechas direccionales vectoriales animadas
+- Curva suavizada Bézier (10 puntos intermedios)
+- Marcador destacado en destino final",Alta,8,Sprint 3,Completado
+HU-14,Navegación del Mapa,Usuario,"Como usuario, quiero hacer zoom en un cuerpo/sala específica al tocarla, para ver con más detalle esa ubicación dentro del edificio.","- Animación suave y cinemática de cámara
+- Ángulo orientado hacia el interior de la sala
+- Distancia focal configurable por piso/edificio",Media,5,Sprint 4,Completado
+HU-15,Arquitectura y Backend,Equipo de Desarrollo,"Como equipo de desarrollo, queremos definir una arquitectura hexagonal y un modelo de datos robusto, para mantener el código organizado, mantenible y escalable a futuro.","- Capas de dominio, aplicación e infraestructura
+- Modelo de datos en Firestore (Edificios, Locaciones, navigation-paths)
+- Saneamiento y configuración con .env.example",Alta,8,Sprint 1,Completado
+HU-16,,Equipo de Desarrollo,"Como equipo de desarrollo, queremos autenticar las solicitudes hacia Firebase mediante token, para proteger el acceso a los datos del sistema.","- Middleware requireAdmin con validación segura de token
+- Middleware validateEdificio (lista blanca y regex)
+- Limitador de peticiones rateLimits (1200 req/15min)",Alta,5,Sprint 1,Completado
+HU-17,Asistente Virtual,Usuario,"Como usuario, quiero interactuar con un guía virtual amigable ('Inacapito'), para recibir orientación interactiva, consejos de uso y asistencia en la navegación del campus.","- Servicio InacapitoGuideService en Angular
+- Diálogos y sugerencias contextuales según la navegación
+- Avatar y presencia animada de la mascota en escena 3D",Media,5,Sprint 3,Completado
+HU-18,Configuración del Sistema,Administrador,"Como administrador, quiero acceder a un panel web protegido para gestionar directamente las entidades de Firestore (edificios, salas, rutas), sin manipular la consola de Firebase.","- Interfaz web admin-panel con autenticación por token
+- Controlador backend FirestoreAdminController
+- Operaciones CRUD con sincronización instantánea y feedback",Alta,8,Sprint 3,Completado
+HU-19,Información Detallada,Usuario,"Como usuario o evaluador, quiero visualizar un panel de desarrolladores con las fichas del equipo, sus tecnologías, roles y catálogo de edificios de la sede.","- Componente developer-panel con botón de acceso exclusivo
+- Fotos de perfil con marco degradado, glow y lightbox modal
+- Fallback reactivo con Signals ante fallo de carga de imagen
+- Catálogo de edificios de la sede (A al L) con especificaciones 3D",Media,5,Sprint 4,Completado
+HU-20,Arquitectura y Backend,Equipo de Desarrollo,"Como equipo de desarrollo, queremos optimizar la gestión de memoria y el renderizado WebGL, para garantizar estabilidad continua (prueba de fatiga) y latencias mínimas en tótems.","- Adaptador MemoryCacheAdapter con TTL para reducir latencia un 49%
+- Tasa de cuadros sostenida a ~60 FPS en BabylonJS
+- Auditoría Google Lighthouse > 90 en Accesibilidad y Buenas Prácticas",Alta,5,Sprint 4,Completado
+HU-21,Navegación del Mapa,Usuario,"Como usuario, quiero navegar la topología completa del Edificio G diferenciando el segundo piso del entrepiso, para acceder correctamente tanto a las salas de clases como a las oficinas docentes.","- Piso 2 carga salas de clases (G201 a G206)
+- Botón de Entrepiso carga oficinas de profesores del Edificio G
+- Calibración de coordenadas 3D de Pisos 1, 2 y 3 en Firestore",Alta,5,Sprint 4,Completado
+HU-22,Arquitectura y Backend,Equipo de Desarrollo,"Como equipo de desarrollo, queremos proteger los endpoints administrativos contra inyecciones y asignación masiva, para asegurar la integridad de la base de datos institucional.","- Validación de atributos permitidos (lista blanca estricta en POST/PUT)
+- Sanitización sintáctica de campos de texto mediante regex seguro
+- Suites de pruebas automatizadas test_auth_endpoints y test_hexagonal",Alta,5,Sprint 4,Completado
+
+
+InaGO — Resumen por Sprint,,,
+Distribución de historias y story points por sprint,,,
+Sprint,Historias Incluidas,Puntos Totales
+Sprint 1,"HU-01, HU-02, HU-07, HU-08, HU-15, HU-16",42
+Sprint 2,"HU-03, HU-04, HU-09, HU-10, HU-11",25
+Sprint 3,"HU-05, HU-06, HU-12, HU-13, HU-17, HU-18",39
+Sprint 4,"HU-14, HU-19, HU-20, HU-21, HU-22",25
+Total,,131
+
+
+InaGO — Tareas del Equipo,,,,,
+Sincronizado desde Microsoft Planner · vinculado a cada Historia de Usuario,,,,,
+Tarea,Responsable,Fecha,Estado,HU Relacionada,Épica
+"Agregar coordenadas piso 1 edificio C a FireBase",Vicente Jesús Chandía Rodríguez,26/9,Completado,HU-01,Gestión de Contenido
+"Generar rutas entre pisos distintos",Valentina Alejandra Ríos Canas,27/9,Completado,HU-02,Gestión de Contenido
+"Continuar con la realización del segundo piso del edificio C",Tomás Ignacio Palma Soto,25/9,Completado,HU-03,Gestión de Contenido
+"Agregar visualización piso 1, edificio C",Valentina Alejandra Ríos Canas,27/9,Completado,HU-03,Gestión de Contenido
+"Tomar coordenadas del nuevo modelo",Janier Torres Riascos,25/9,Completado,HU-01,Gestión de Contenido
+"Agregar el zoom al edificio C",Janier Torres Riascos,25/9,Completado,HU-14,Navegación del Mapa
+"Agregar la etiqueta correspondiente al nuevo edificio",Janier Torres Riascos,25/9,Completado,HU-08,Navegación del Mapa
+"Realizar solicitudes GET de la API a Firebase mediante token de autenticación",Janier Torres Riascos,27/9,Completado,HU-16,Arquitectura y Backend
+"Refinar el sistema de obtención de rutas",Valentina Alejandra Ríos Canas,22/9,Completado,HU-02,Gestión de Contenido
+"Arreglar la base de datos: el nombre en la tarjeta no correspondía a la sala",Vicente Jesús Chandía Rodríguez,15/9,Completado,HU-11,Información Detallada
+"Agregar las etiquetas en los pisos correspondientes para ir a los demás edificios",Janier Torres Riascos,15/9,Completado,HU-08,Navegación del Mapa
+"Modificar modelo sede",Tomás Ignacio Palma Soto,31/8,Completado,HU-03,Gestión de Contenido
+"Comprobar y validar geometría, escalas métricas, colisiones y posicionamiento del modelo 3D de la sede en Babylon.js",Valentina Alejandra Ríos Canas,7/9,Completado,HU-03,Gestión de Contenido
+"Revisar especificaciones técnicas sobre exportado de modelos 3D en formato Wavefront OBJ/MTL, triangulación de mallas y optimización de materiales para WebGL",Valentina Alejandra Ríos Canas,7/9,Completado,HU-03,Gestión de Contenido
+"Modificar todo el piso 3 del edificio B: zoom, piso, nombres, paredes, etc.",Janier Torres Riascos,8/9,Completado,HU-14,Navegación del Mapa
+"Modelo primer piso edificio C",Tomás Ignacio Palma Soto,9/9,Completado,HU-03,Gestión de Contenido
+"Comenzar modelo de datos",Valentina Alejandra Ríos Canas,1/9,Completado,HU-15,Arquitectura y Backend
+"Revisar arquitectura hexagonal",Valentina Alejandra Ríos Canas,1/9,Completado,HU-15,Arquitectura y Backend
+"Sincronizar colecciones de edificios y locaciones en base de datos Firestore",Vicente Jesús Chandía Rodríguez,12/10,Completado,HU-01,Gestión de Contenido
+"Integrar modelo 3D y elevación del segundo piso del Edificio C",Valentina Alejandra Ríos Canas,13/10,Completado,HU-03,Gestión de Contenido
+"Desarrollar componente y vista del panel de administración en Angular (admin-panel)",Janier Torres Riascos,19/10,Completado,HU-18,Configuración del Sistema
+"Implementar endpoints CRUD de edificios y pruebas de integración en backend",Janier Torres Riascos,19/10,Completado,HU-03,Arquitectura y Backend
+"Actualizar y optimizar geometría del modelo general de la sede (INSTITUTO EN 3D.obj)",Valentina Alejandra Ríos Canas,23/10,Completado,HU-03,Gestión de Contenido
+"Implementar casos de uso de rutas y control de navegación lateral en el mapa",Valentina Alejandra Ríos Canas,23/10,Completado,HU-02,Cálculo de Rutas
+"Consolidar cálculo algorítmico de rutas con resolución de pisos y waypoints",Valentina Alejandra Ríos Canas,24/10,Completado,HU-12,Cálculo de Rutas
+"Configurar iluminación hemisférica y sombras en escena 3D BabylonJS",Valentina Alejandra Ríos Canas,25/10,Completado,HU-05,Navegación del Mapa
+"Modelar e integrar Pisos 1 y 2 del Edificio D con selector de niveles",Janier Torres Riascos,29/10,Completado,HU-03,Gestión de Contenido
+"Optimizar malla poligonal y texturas de la sede en Wavefront OBJ",Valentina Alejandra Ríos Canas,30/10,Completado,HU-20,Gestión de Contenido
+"Migrar e integrar modelo coloreado de la sede (Instituto3D-color.obj)",Valentina Alejandra Ríos Canas,02/11,Completado,HU-05,Navegación del Mapa
+"Revisión exhaustiva y refactorización de código limpio en frontend y backend",Valentina Alejandra Ríos Canas,03/11,Completado,HU-15,Arquitectura y Backend
+"Generar y posicionar etiquetas 3D de salas y recintos en el mapa",Janier Torres Riascos,04/11,Completado,HU-06,Navegación del Mapa
+"Aplicar diferenciación cromática de pisos en el modelo 3D (Pisos pintados)",Valentina Alejandra Ríos Canas,04/11,Completado,HU-05,Navegación del Mapa
+"Desarrollar servicio de guía interactiva y asistente virtual Inacapito",Valentina Alejandra Ríos Canas,17/11,Completado,HU-17,Asistente Virtual
+"Implementar navegación táctil horizontal y mejoras de ergonomía UX",Valentina Alejandra Ríos Canas,17/11,Completado,HU-07,Interacción con el Tótem
+"Suavizar animaciones de rotación orbital y transiciones cinemáticas",Valentina Alejandra Ríos Canas,18/11,Completado,HU-14,Navegación del Mapa
+"Diseñar e integrar componente Nav-Drawer para búsqueda y recintos",Janier Torres Riascos,19/11,Completado,HU-11,Información Detallada
+"Ajustar visualización de tarjetas de sala y corregir solapamiento de etiquetas",Janier Torres Riascos,19/11,Completado,HU-11,Información Detallada
+"Levantar, calibrar y registrar coordenadas 3D del Edificio G en Firestore",Janier Torres Riascos,20/11,Completado,HU-01,Gestión de Contenido
+"Integrar modelos 3D del Edificio G (Pisos 1 y 3) y actualizar catálogo",Janier Torres Riascos,23/11,Completado,HU-03,Gestión de Contenido
+"Ejecutar pruebas de fatiga, consumo de memoria y optimización en BabylonJS",Docente / Área QA,24/11,Completado,HU-20,Arquitectura y Backend
+"Estandarizar variables de entorno con plantilla segura .env.example",Docente / Área QA,24/11,Completado,HU-15,Arquitectura y Backend
+"Completar registro de coordenadas de salas del Edificio G (Pisos 1, 2 y 3)",Janier Torres Riascos,25/11,Completado,HU-01,Gestión de Contenido
+"Implementar FirestoreAdminController con autenticación de admin y rate limits",Janier Torres Riascos,25/11,Completado,HU-18,Configuración del Sistema
+"Construir panel de desarrolladores con fotos, roles, bios y catálogo de edificios",Janier Torres Riascos,25/11,Completado,HU-19,Información Detallada
+"Preparar fichas técnicas y modelos de edificios A a L para el panel de desarrolladores",Tomás Ignacio Palma Soto,25/11,Completado,HU-19,Información Detallada
+"Automatizar suites de pruebas de testing: test_hexagonal y test_auth",Valentina Alejandra Ríos Canas,26/11,Completado,HU-22,Arquitectura y Backend

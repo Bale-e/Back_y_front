@@ -355,7 +355,7 @@ html_content = """<!DOCTYPE html>
     <div class="cover-grid">
       <div class="cover-grid-item">
         <div><strong>Autores:</strong></div>
-        <div style="color: #334155;">Valentina Ríos, Janier Torres, Vicente Chandía, Tomás Palma</div>
+        <div style="color: #334155;">Valentina Ríos, Janier Torres</div>
       </div>
       <div class="cover-grid-item">
         <div><strong>Asignatura:</strong></div>
@@ -961,7 +961,7 @@ Para subsanar las vulnerabilidades de seguridad documentadas en BUG-04, se const
 const ValidationError = require('../../../../shared/domain/errors/ValidationError');
 
 const CAMPOS_PERMITIDOS = new Set(['Nombre', 'nombre', 'descripcion', 'Pisos', 'pisos', 'Piso', 'cuerpo', 'Cuerpo']);
-const TEXTO_SEGURO = /^[\p{L}\p{N} .,()\-_/º°#]+$/u;
+const TEXTO_SEGURO = /^[\\p{L}\\p{N} .,()\\-_/º°#]+$/u;
 
 function textoValido(valor, max) {
   return typeof valor === 'string' && valor.trim().length > 0 && valor.length <= max && TEXTO_SEGURO.test(valor);
@@ -1298,7 +1298,7 @@ doc_body.append(p_xml("ÁREA TECNOLOGÍAS DE LA INFORMACIÓN Y CIBERSEGURIDAD ·
 doc_body.append(p_xml("", size="24"))
 doc_body.append(p_xml("INAGO! — INFORME TÉCNICO DE TESTING Y ASEGURAMIENTO DE CALIDAD DEL SOFTWARE", bold=True, color="0F172A", size="32"))
 doc_body.append(p_xml("Diseño del Plan de Pruebas, Ejecución Práctica, Documentación Sistemática de Resultados y Corrección del Prototipo (Etapas 1 a 4)", color="334155", size="22"))
-doc_body.append(p_xml("Autores: Valentina Ríos, Janier Torres, Vicente Chandía, Tomás Palma", color="1E3A8A", size="19"))
+doc_body.append(p_xml("Autores: Valentina Ríos, Janier Torres", color="1E3A8A", size="19"))
 doc_body.append(p_xml("Asignatura: Ingeniería de Software · Docente: Sanabria Oscarina", color="475569", size="18"))
 doc_body.append(p_xml("Estándares: ISO/IEC 25010 · ISO/IEC 27001 · OWASP API Security Top 10 (2023) · ISO 9241-210", color="475569", size="17"))
 doc_body.append(p_xml("Fecha: Noviembre de 2026 · Versión: MVP2 Estable", bold=True, size="18"))
