@@ -547,7 +547,7 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
         && ['cuerpo98', 'cuerpo75', 'cuerpo69', 'cuerpo72', 'cuerpo74', 'cuerpo73'].includes(normalizedMeshName);
       const isExcludedSecondFloorBody = (this.currentFloor === this.secondFloorModel
         || this.currentFloor === this.buildingBSecondFloorModel)
-        && ['cuerpo40', 'cuerpo41', 'cuerpo32', 'cuerpo31'].includes(normalizedMeshName);
+        && ['cuerpo40', 'cuerpo41', 'cuerpo32'].includes(normalizedMeshName);
       const isExcludedThirdFloorBody = (this.currentFloor === this.thirdFloorModel
         || this.currentFloor === this.buildingBThirdFloorModel)
         && ['cuerpo48', 'cuerpo47', 'cuerpo27'].includes(normalizedMeshName);
@@ -563,6 +563,40 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
         this.floorSelectorComponent?.openDialog();
         this.closeDetailPanel();
         if (this.infoBox) this.infoBox.style.display = 'none';
+        return;
+      }
+
+      // Verificación directa para la Biblioteca en Edificio A, Piso 2 (Cuerpo 31 y mallas internas)
+      const isEdificioA = this.currentBuilding === 'A' || this.currentFloor === this.secondFloorModel;
+      const isPiso2A = this.currentFloor === this.secondFloorModel || (this.currentFloor || '').toLowerCase().includes('piso 2') || (this.currentFloor || '').toLowerCase().includes('piso2');
+      const libraryMeshNames = ['cuerpo31', 'cuerpo23', 'cuerpo26', 'cuerpo27', 'cuerpo28', 'cuerpo64', 'cuerpo65'];
+      const isBibliotecaClick = isEdificioA && isPiso2A && (libraryMeshNames.includes(normalizedMeshName) || normalizedMeshName.includes('biblioteca'));
+
+      if (isBibliotecaClick) {
+        this.focusOnMeshIfNeeded(meshName);
+        this.selectedLocationInfo = {
+          nombre: 'Biblioteca',
+          desc: 'Biblioteca INACAP — Centro de Recursos para el Aprendizaje. Libros, computadores, salas de estudio y préstamo de material bibliográfico.',
+          edificio: 'A',
+          piso: 'Piso 2',
+          cuerpo: 31,
+          tipo: 'Servicio',
+          isStair: false
+        };
+        this.isDetailPanelOpen = true;
+        this.currentSalaText = 'Biblioteca';
+        this.currentCuerpoText = 'Cuerpo 31';
+        if (pt) {
+          console.log(
+            `%c🏛️ ESPACIO IDENTIFICADO %c Biblioteca %c | Cuerpo: %cCuerpo 31%c | Tipo: Servicio | Edificio A - Piso 2`,
+            'background: #1565c0; color: #fff; font-weight: bold; padding: 3px 6px; border-radius: 3px;',
+            'color: #00ffaa; font-weight: bold; font-size: 13px;',
+            'color: #fff;',
+            'color: #ffeb3b; font-weight: bold; font-size: 13px;',
+            'color: #ccc;'
+          );
+        }
+        this.cd.detectChanges();
         return;
       }
 

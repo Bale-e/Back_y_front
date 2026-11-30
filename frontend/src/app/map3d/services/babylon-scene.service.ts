@@ -2847,7 +2847,10 @@ export class BabylonSceneService implements OnDestroy {
       }
 
       // La sala va por separado si la malla lleva el código de sala (ej. E101, D201, C102)
-      const salaLabel = roomMatch ? `Sala ${roomMatch[0].toUpperCase()}` : '';
+      let salaLabel = roomMatch ? `Sala ${roomMatch[0].toUpperCase()}` : '';
+      if (this.currentBuilding === 'A' && (cleanR === 'cuerpo31' || cleanR.includes('biblioteca') || cMatch?.[1] === '31')) {
+        salaLabel = 'Biblioteca';
+      }
 
       this.lastHoveredCoords = pickedPoint.clone();
       this.lastHoveredMeshName = resolvedName;

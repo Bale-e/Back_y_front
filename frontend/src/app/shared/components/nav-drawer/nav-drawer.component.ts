@@ -944,13 +944,14 @@ export class NavDrawerComponent implements OnInit, OnDestroy {
   localizarBiblioteca(autoRoute = false): void {
     const biblioItem: LocationDrawerItem = {
       nombre: 'Biblioteca',
-      edificio: 'B',
+      edificio: 'A',
       piso: 'Piso 2',
       floorNum: 2,
-      cuerpo: null,
+      cuerpo: 31,
+      meshName: 'Cuerpo31',
       tipo: 'Servicio',
-      desc: 'Centro de Recursos para el Aprendizaje INACAP. Libros, computadores y salas de estudio — Edificio B, Piso 2.',
-      coordenadas: null,
+      desc: 'Centro de Recursos para el Aprendizaje INACAP. Libros, computadores y salas de estudio — Edificio A, Piso 2.',
+      coordenadas: { x: 41.05, y: 0.41, z: 11.70 },
       autoRoute,
     };
     this.selectItem(biblioItem, autoRoute);
