@@ -6,6 +6,7 @@ const {
   obtenerEdificioPorNombre,
   crearEdificio,
   actualizarEdificio,
+  cambiarEstadoEdificio,
   eliminarEdificio,
 } = require('../controllers/EdificiosController');
 const {
@@ -14,18 +15,21 @@ const {
   listarLocacionesPorTipo,
   obtenerLocacionPorNombreEnEdificio,
 } = require('../controllers/LocacionesController');
-const { requireAdmin } = require('../middlewares/adminAuth');
+const { requireAdmin, requireEditor } = require('../middlewares/authenticate');
 const { adminLimiter } = require('../middlewares/rateLimits');
-const { validarEdificio, validarIdDocumento } = require('../middlewares/validateEdificio');
+const { validarEdificio, validarIdDocumento, validarCambioEstado } = require('../middlewares/validateEdificio');
 
 router.get('/', listarEdificios);
 router.get('/nombre/:nombre', obtenerEdificioPorNombre);
 router.get('/:id', obtenerEdificioPorId);
 
-// Métodos de Administración (CRUD): requieren ADMIN_TOKEN (ver adminAuth.js),
-// pocos intentos por IP y un cuerpo validado (solo campos conocidos).
-router.post('/', adminLimiter, requireAdmin, validarEdificio(), crearEdificio);
-router.put('/:id', adminLimiter, requireAdmin, validarIdDocumento, validarEdificio({ parcial: true }), actualizarEdificio);
+// Escritura. Roles (ver authenticate.js):
+//   - Crear, editar y cambiar estado: EDITOR o ADMIN.
+//   - Eliminar: solo ADMIN (y el edificio debe estar CERRADO).
+// Además: límite de solicitudes por IP y cuerpo validado (solo campos conocidos).
+router.post('/', adminLimiter, requireEditor, validarEdificio(), crearEdificio);
+router.put('/:id', adminLimiter, requireEditor, validarIdDocumento, validarEdificio({ parcial: true }), actualizarEdificio);
+router.patch('/:id/estado', adminLimiter, requireEditor, validarIdDocumento, validarCambioEstado, cambiarEstadoEdificio);
 router.delete('/:id', adminLimiter, requireAdmin, validarIdDocumento, eliminarEdificio);
 
 // Locaciones anidadas bajo un edificio: /edificios/:id/locaciones...

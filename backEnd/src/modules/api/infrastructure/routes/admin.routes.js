@@ -3,11 +3,12 @@ const router = express.Router();
 const controller = require('../controllers/FirestoreAdminController');
 const { requireAdmin } = require('../middlewares/adminAuth');
 const { adminLimiter, adminLoginLimiter } = require('../middlewares/rateLimits');
+const { bloquearColeccionesProtegidas } = require('../middlewares/proteccionColecciones');
 
 // Verificación de credenciales (login rápido con rate limit estricto)
 router.post('/verificar', adminLoginLimiter, requireAdmin, (req, res) => res.json({ ok: true }));
 
-// Todas las rutas a continuación exigen token de administrador
+// Todas las rutas a continuación exigen rol ADMIN
 router.use(adminLimiter);
 router.use(requireAdmin);
 
@@ -16,6 +17,8 @@ router.get('/stats', controller.getStatus);
 router.post('/cache/clear', controller.clearCache);
 
 // ── Explorador / Consola de Firestore Genérica ────────────────
+// No puede tocar las colecciones "usuarios" ni "tokens_revocados".
+router.use('/firestore', bloquearColeccionesProtegidas);
 router.get('/firestore/collections', controller.listCollections);
 router.get('/firestore/documents', controller.listDocuments);
 router.get('/firestore/document', controller.getDocument);

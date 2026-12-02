@@ -14,6 +14,7 @@ const navegacionRoutes = require('./modules/api/infrastructure/routes/navegacion
 const edificiosRoutes = require('./modules/api/infrastructure/routes/edificios.routes');
 const locacionesRoutes = require('./modules/api/infrastructure/routes/locaciones.routes');
 const adminRoutes = require('./modules/api/infrastructure/routes/admin.routes');
+const authRoutes = require('./modules/api/infrastructure/routes/auth.routes');
 const NavegacionController = require('./modules/api/infrastructure/controllers/NavegacionController');
 
 const app = express();
@@ -57,11 +58,12 @@ if (!hayFrontend) {
 // Lecturas: públicas (el mapa del campus es información pública y el token
 // que había antes igual viajaba dentro del frontend, a la vista de todos),
 // con límite de solicitudes por IP. Escrituras: ver edificios.routes.js,
-// exigen ADMIN_TOKEN.
+// exigen sesión con rol EDITOR o ADMIN (login en /auth/login).
 app.use(['/navegacion', '/edificios', '/locaciones', '/ruta', '/navigation-paths', '/rutas'], lecturaLimiter);
 app.use('/navegacion', navegacionRoutes);
 app.use('/edificios', edificiosRoutes);
 app.use('/locaciones', locacionesRoutes);
+app.use('/auth', authRoutes);
 app.use('/admin', adminRoutes);
 
 // ── Rutas de Compatibilidad Directa con el Frontend Angular ──
@@ -105,6 +107,7 @@ if (distPathToUse) {
       !req.path.startsWith('/navigation-paths') &&
       !req.path.startsWith('/rutas') &&
       !req.path.startsWith('/health') &&
+      !req.path.startsWith('/auth') &&
       !req.path.startsWith('/admin')
     ) {
       return res.sendFile(path.join(distPathToUse, 'index.html'));
