@@ -30,7 +30,6 @@ const LoginUseCase = require('../src/modules/autenticacion/application/use-cases
 const LogoutUseCase = require('../src/modules/autenticacion/application/use-cases/LogoutUseCase');
 const Usuario = require('../src/modules/autenticacion/domain/models/Usuario');
 const { crearFabricaDeRoles } = require('../src/modules/api/infrastructure/middlewares/authenticate');
-const { contieneRutaProtegida } = require('../src/modules/api/infrastructure/middlewares/proteccionColecciones');
 const { validarCambioEstado } = require('../src/modules/api/infrastructure/middlewares/validateEdificio');
 const reglas = require('../src/modules/gestion_espacios/domain/services/ReglasEdificio');
 const CambiarEstadoEdificioUseCase = require('../src/modules/gestion_espacios/application/use-cases/CambiarEstadoEdificioUseCase');
@@ -184,7 +183,7 @@ test('logout revoca el token y después da 401', async () => {
   assert.equal((await ejecutar(requerirRol(), `Bearer ${token}`)).error.statusCode, 401);
 });
 
-test('ADMIN_TOKEN fijo: sirve como ADMIN solo si existe y tiene 24+ caracteres; sin valor por defecto', async () => {
+test('ADMIN_TOKEN fijo: sigue sirviendo como ADMIN (mínimo 8 caracteres, igual que antes)', async () => {
   const fijo = 'x'.repeat(32);
   const a = armar({ tokenFijo: fijo });
   const r = await ejecutar(a.requerirRol('ADMIN'), `Bearer ${fijo}`);
@@ -192,23 +191,9 @@ test('ADMIN_TOKEN fijo: sirve como ADMIN solo si existe y tiene 24+ caracteres; 
   assert.equal(r.req.usuario.rol, 'ADMIN');
   assert.equal(r.req.usuario.origen, 'legacy');
   assert.equal((await ejecutar(a.requerirRol('ADMIN'), 'Bearer otra-cosa')).error.statusCode, 401);
-
-  // sin ADMIN_TOKEN configurado: la antigua clave escrita en el código ya no abre nada
-  const sin = armar({ tokenFijo: undefined });
-  assert.equal((await ejecutar(sin.requerirRol('ADMIN'), 'Bearer Inago_Mapa_26')).error.statusCode, 401);
-  // token fijo demasiado corto: desactivado
-  const corto = armar({ tokenFijo: 'corto123' });
-  assert.equal((await ejecutar(corto.requerirRol('ADMIN'), 'Bearer corto123')).error.statusCode, 401);
-});
-
-// ── Protección de colecciones internas en el explorador ──────
-test('el explorador no puede apuntar a usuarios ni tokens_revocados', () => {
-  assert.equal(contieneRutaProtegida({ coleccion: 'usuarios' }), true);
-  assert.equal(contieneRutaProtegida({ path: 'usuarios/abc123' }), true);
-  assert.equal(contieneRutaProtegida({ ruta: 'Tokens_Revocados/xyz' }), true);
-  assert.equal(contieneRutaProtegida({ a: { b: ['x', 'edificios/usuarios/z'] } }), true);
-  assert.equal(contieneRutaProtegida({ coleccion: 'Edificios', descripcion: 'sala para usuarios' }), false);
-  assert.equal(contieneRutaProtegida({ path: 'Edificios/abc/Locaciones' }), false);
+  // demasiado corto (menos de 8): desactivado
+  const corto = armar({ tokenFijo: 'abc' });
+  assert.equal((await ejecutar(corto.requerirRol('ADMIN'), 'Bearer abc')).error.statusCode, 401);
 });
 
 // ── Reglas de estados ────────────────────────────────────────

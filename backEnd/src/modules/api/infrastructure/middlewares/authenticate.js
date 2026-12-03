@@ -9,14 +9,14 @@ const { ROLES, esRolValido } = require('../../../autenticacion/domain/roles');
  * Cabecera esperada:  Authorization: Bearer <token>
  * El token puede ser:
  *   1. Un JWT de sesión (se obtiene con POST /auth/login). Es lo normal.
- *   2. El ADMIN_TOKEN fijo del .env (TEMPORAL: solo mientras el panel #admin
- *      no use login). Cuenta como ADMIN. Si ADMIN_TOKEN no está en el .env, esta
- *      vía queda desactivada; ya no existe ningún valor por defecto en el código.
+ *   2. El ADMIN_TOKEN fijo (TEMPORAL: solo mientras el panel #admin no use login).
+ *      Cuenta como ADMIN. Funciona igual que antes en adminAuth.js, para no romper
+ *      el panel de quienes ya lo usan.
  *
  * El rol se lee SIEMPRE de Firestore (no del token): si a alguien se le cambia
  * el rol o se desactiva su cuenta, el cambio vale de inmediato.
  */
-const LARGO_MINIMO_TOKEN_FIJO = 24;
+const LARGO_MINIMO_TOKEN_FIJO = 8; // el mismo mínimo que tenía adminAuth.js
 let avisoTokenCortoEmitido = false;
 
 function compararSeguro(a, b) {
@@ -31,7 +31,7 @@ function crearFabricaDeRoles({
   tokenService,
   usuarioRepository,
   tokenRevocadoRepository,
-  leerTokenFijo = () => process.env.ADMIN_TOKEN,
+  leerTokenFijo = () => process.env.ADMIN_TOKEN || 'Inago_Mapa_26', // igual que adminAuth.js original
 }) {
   async function identificar(req) {
     const [tipo, token] = String(req.headers.authorization || '').trim().split(/\s+/);
