@@ -779,21 +779,15 @@ export class BabylonSceneService implements OnDestroy {
    */
   public identifyBuildingFromMesh(meshName: string, mesh?: BABYLON.AbstractMesh | null): BuildingId | null {
     const buildingGroup = (mesh?.metadata as any)?.buildingGroup;
-    if (buildingGroup) {
-      if (/^A$/i.test(buildingGroup)) return 'A';
-      if (/^B$/i.test(buildingGroup)) return 'B';
-      if (/^C$/i.test(buildingGroup)) return 'C';
-      if (/^D$/i.test(buildingGroup)) return 'D';
-      if (/^E$/i.test(buildingGroup)) return 'E';
-      if (/^F$/i.test(buildingGroup)) return 'F';
-      if (/^G$/i.test(buildingGroup)) return 'G';
+    if (buildingGroup && /^[A-HJ-M]$/i.test(buildingGroup)) {
+      return buildingGroup.toUpperCase() as BuildingId;
     }
     if (!meshName) return null;
     const normalized = meshName.replace(/[^a-z0-9]/gi, '').toLowerCase();
 
     // Edificio A: Mesh 121
     if (
-      /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$)|a1(?![0-9]))/i.test(meshName) ||
       normalized === 'a' ||
       normalized.startsWith('amm') ||
       normalized.includes('mesh121') ||
@@ -801,14 +795,14 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group67') ||
       normalized.includes('group66') ||
       normalized.includes('edificioa') ||
-      normalized.includes('a1')
+      /^a1(?![0-9])/i.test(normalized)
     ) {
       return 'A';
     }
 
     // Edificio B: Mesh 159
     if (
-      /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$)|b1(?![0-9]))/i.test(meshName) ||
       normalized === 'b' ||
       normalized.startsWith('bmm') ||
       normalized.includes('mesh159') ||
@@ -817,14 +811,14 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group70') ||
       normalized.includes('group69') ||
       normalized.includes('edificiob') ||
-      normalized.includes('b1')
+      /^b1(?![0-9])/i.test(normalized)
     ) {
       return 'B';
     }
 
     // Edificio C: Mesh 168
     if (
-      /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$)|c1(?![0-9]))/i.test(meshName) ||
       normalized === 'c' ||
       normalized.startsWith('cmm') ||
       normalized.includes('mesh168') ||
@@ -833,14 +827,14 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group81') ||
       normalized.includes('group80') ||
       normalized.includes('edificioc') ||
-      normalized.includes('c1')
+      /^c1(?![0-9])/i.test(normalized)
     ) {
       return 'C';
     }
 
     // Edificio D: Mesh 65
     if (
-      /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$)|d1(?![0-9]))/i.test(meshName) ||
       normalized === 'd' ||
       normalized.startsWith('dmm') ||
       normalized.includes('mesh65') ||
@@ -849,42 +843,64 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group36') ||
       normalized.includes('group35') ||
       normalized.includes('edificiod') ||
-      normalized.includes('d1')
+      /^d1(?![0-9])/i.test(normalized)
     ) {
       return 'D';
     }
 
     // Edificio E
     if (
-      /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$)|e1(?![0-9]))/i.test(meshName) ||
       normalized === 'e' ||
       normalized.startsWith('emm') ||
       normalized.includes('edificioe') ||
-      normalized.includes('e1')
+      /^e1(?![0-9])/i.test(normalized)
     ) {
       return 'E';
     }
 
     // Edificio F
     if (
-      /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$)|f1(?![0-9]))/i.test(meshName) ||
       normalized === 'f' ||
       normalized.startsWith('fmm') ||
       normalized.includes('edificiof') ||
-      normalized.includes('f1')
+      /^f1(?![0-9])/i.test(normalized)
     ) {
       return 'F';
     }
 
     // Edificio G
     if (
-      /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$)|g1(?![0-9]))/i.test(meshName) ||
       normalized === 'g' ||
       normalized.startsWith('gmm') ||
       normalized.includes('edificiog') ||
-      normalized.includes('g1')
+      /^g1(?![0-9])/i.test(normalized)
     ) {
       return 'G';
+    }
+
+    // Edificios H, J, K, L, M (en Instituto3D-color.obj: L/L_mm* corresponde a K, y L_Anexo corresponde a L)
+    if (/^l_?anexo/i.test(meshName)) {
+      return 'L';
+    }
+    if (/^l(?=[_\-\s]|_mm|$)/i.test(meshName) || normalized === 'l' || normalized.startsWith('lmm')) {
+      return 'K';
+    }
+
+    for (const letter of ['H', 'J', 'K', 'L', 'M'] as const) {
+      const lower = letter.toLowerCase();
+      const re = new RegExp(`^(?:${lower}(?=[_\\-\\s]|_mm|$)|edificio[\\s_\\-]*${lower}(?=[_\\-\\s]|$)|${lower}1(?![0-9]))`, 'i');
+      if (
+        re.test(meshName) ||
+        normalized === lower ||
+        normalized.startsWith(`${lower}mm`) ||
+        normalized.includes(`edificio${lower}`) ||
+        new RegExp(`^${lower}1(?![0-9])`, 'i').test(normalized)
+      ) {
+        return letter;
+      }
     }
 
     return null;
@@ -897,20 +913,29 @@ export class BabylonSceneService implements OnDestroy {
     const parentNode = root || this.modelRoot;
     if (!parentNode) return [];
     const regex = building === 'A'
-      ? /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$))|mesh121|group67|group66|edificioa|a1/i
+      ? /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$)|a1(?![0-9]))|mesh121|group67|group66|edificioa/i
       : building === 'B'
-        ? /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$))|mesh159|group77|group70|group69|edificiob|b1/i
+        ? /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$)|b1(?![0-9]))|mesh159|group77|group70|group69|edificiob/i
         : building === 'C'
-          ? /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$))|mesh168|group82|group81|group80|edificioc|c1/i
+          ? /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$)|c1(?![0-9]))|mesh168|group82|group81|group80|edificioc/i
           : building === 'D'
-            ? /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$))|mesh65|group37|group36|group35|edificiod|d1/i
+            ? /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$)|d1(?![0-9]))|mesh65|group37|group36|group35|edificiod/i
             : building === 'E'
-              ? /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$))|edificioe|e1/i
+              ? /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$)|e1(?![0-9]))|edificioe/i
               : building === 'F'
-                ? /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$))|edificiof|f1/i
+                ? /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$)|f1(?![0-9]))|edificiof/i
                 : building === 'G'
-                  ? /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$))|edificiog|g1/i
-                  : /^$/;
+                  ? /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$)|g1(?![0-9]))|edificiog/i
+                  : building === 'K'
+                    ? /^(?:k(?=[_\-\s]|_mm|$)|edificio[\s_\-]*k(?=[_\-\s]|$)|k1(?![0-9])|l(?!_?anexo)(?=[_\-\s]|_mm|$))|edificiok/i
+                    : building === 'L'
+                      ? /^(?:l_?anexo|edificio[\s_\-]*l(?=[_\-\s]|$)|l1(?![0-9]))|edificiol/i
+                      : /^[HJM]$/i.test(building)
+                        ? new RegExp(
+                            `^(?:${building.toLowerCase()}(?=[_\\-\\s]|_mm|$)|edificio[\\s_\\-]*${building.toLowerCase()}(?=[_\\-\\s]|$)|${building.toLowerCase()}1(?![0-9]))|edificio${building.toLowerCase()}`,
+                            'i'
+                          )
+                        : /^$/;
 
     return parentNode.getChildMeshes(false).filter(m => {
       const meta = (m.metadata as any)?.buildingGroup;

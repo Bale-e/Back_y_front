@@ -160,12 +160,21 @@ export class Map3dContainerComponent implements AfterViewInit, OnDestroy {
   private readonly buildingEFirstFloorModel = 'Edificio E - Piso1 con Letras.obj';
   private readonly buildingESecondFloorModel = 'Edificio E - Piso2 con Letras.obj';
 
-  private readonly buildingFFirstFloorModel = 'Edificio F - Piso 1.obj';
+  private readonly buildingFFirstFloorModel = 'Edificio_F_Piso_1.obj';
+  private readonly buildingFSecondFloorModel = 'Edificio_F_Piso_2.obj';
 
   private readonly buildingGFirstFloorModel = 'Edificio G - Piso 1.obj';
   private readonly buildingGEntrepisoFloorModel = 'Edificio G - Piso 2.obj'; // Lleva a salas de profesores
   private readonly buildingGSecondFloorModel = 'Edificio G - Entrepiso.obj'; // Lleva a salas del piso 2 (G201-G206)
   private readonly buildingGThirdFloorModel = 'Edificio G - Piso 3.obj';
+
+  private readonly buildingHFirstFloorModel = 'Edificio_H_Piso_1.obj';
+  private readonly buildingJFirstFloorModel = 'Edificio_J_Piso_1.obj';
+  private readonly buildingJSecondFloorModel = 'Edificio_J_Piso_2.obj';
+  private readonly buildingKFirstFloorModel = 'Edificio_K_Piso_1.obj';
+  private readonly buildingKSecondFloorModel = 'Edificio_K_Piso_2.obj';
+  private readonly buildingLFirstFloorModel = 'Edificio_L_Piso_1.obj';
+  private readonly buildingMFirstFloorModel = 'Edificio_M_Piso_1.obj';
 
   private readonly sedeModel = 'Instituto3D-color.obj';
   private readonly legacySedeModel = 'MODELO_INACAP_FIXED.obj';
@@ -671,8 +680,32 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
           ? baseNameMatch[0].toLowerCase()
           : (meshName || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
 
-    const isFirstFloor = this.currentFloor === this.firstFloorModel || this.currentFloor === this.buildingBFirstFloorModel || this.currentFloor === this.buildingCFirstFloorModel || this.currentFloor === this.buildingDFirstFloorModel || this.currentFloor === this.buildingEFirstFloorModel || this.currentFloor === this.buildingFFirstFloorModel || this.currentFloor === this.buildingGFirstFloorModel;
-    const isSecondFloor = this.currentFloor === this.secondFloorModel || this.currentFloor === this.buildingBSecondFloorModel || this.currentFloor === this.buildingCSecondFloorModel || this.currentFloor === this.buildingDSecondFloorModel || this.currentFloor === this.buildingESecondFloorModel || this.currentFloor === this.buildingGEntrepisoFloorModel || this.currentFloor === this.buildingGSecondFloorModel;
+    const isFirstFloor = [
+      this.firstFloorModel,
+      this.buildingBFirstFloorModel,
+      this.buildingCFirstFloorModel,
+      this.buildingDFirstFloorModel,
+      this.buildingEFirstFloorModel,
+      this.buildingFFirstFloorModel,
+      this.buildingGFirstFloorModel,
+      this.buildingHFirstFloorModel,
+      this.buildingJFirstFloorModel,
+      this.buildingKFirstFloorModel,
+      this.buildingLFirstFloorModel,
+      this.buildingMFirstFloorModel
+    ].includes(this.currentFloor);
+    const isSecondFloor = [
+      this.secondFloorModel,
+      this.buildingBSecondFloorModel,
+      this.buildingCSecondFloorModel,
+      this.buildingDSecondFloorModel,
+      this.buildingESecondFloorModel,
+      this.buildingFSecondFloorModel,
+      this.buildingGEntrepisoFloorModel,
+      this.buildingGSecondFloorModel,
+      this.buildingJSecondFloorModel,
+      this.buildingKSecondFloorModel
+    ].includes(this.currentFloor);
     const isThirdFloor = this.currentFloor === this.thirdFloorModel || this.currentFloor === this.buildingBThirdFloorModel || this.currentFloor === this.buildingGThirdFloorModel;
 
     const shouldFocus = (
@@ -1363,7 +1396,23 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
             ? this.buildingESecondFloorModel
             : this.buildingEFirstFloorModel
         : this.currentBuilding === 'F'
-          ? this.buildingFFirstFloorModel
+          ? floorKey === 'second'
+            ? this.buildingFSecondFloorModel
+            : this.buildingFFirstFloorModel
+        : this.currentBuilding === 'H'
+          ? this.buildingHFirstFloorModel
+        : this.currentBuilding === 'J'
+          ? floorKey === 'second'
+            ? this.buildingJSecondFloorModel
+            : this.buildingJFirstFloorModel
+        : this.currentBuilding === 'K'
+          ? floorKey === 'second'
+            ? this.buildingKSecondFloorModel
+            : this.buildingKFirstFloorModel
+        : this.currentBuilding === 'L'
+          ? this.buildingLFirstFloorModel
+        : this.currentBuilding === 'M'
+          ? this.buildingMFirstFloorModel
         : this.currentBuilding === 'G'
           ? (floorKey === 'third' || floorKey === 'floor_3' || floorKey === '3')
             ? this.buildingGThirdFloorModel
@@ -1953,31 +2002,27 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     if (!this.scene) return;
 
     const modelName = this.currentFloor;
-    const isBuildingB = [this.buildingBFirstFloorModel, this.buildingBSecondFloorModel, this.buildingBThirdFloorModel].includes(modelName);
-    const isBuildingC = [this.buildingCFirstFloorModel, this.buildingCSecondFloorModel].includes(modelName) || modelName.includes('Edificio C');
-    const isBuildingD = [this.buildingDFirstFloorModel, this.buildingDSecondFloorModel].includes(modelName) || modelName.includes('Edificio D');
-    const isBuildingE = [this.buildingEFirstFloorModel, this.buildingESecondFloorModel].includes(modelName) || modelName.includes('Edificio E');
-    const isBuildingF = modelName === this.buildingFFirstFloorModel || modelName.includes('Edificio F');
-    const isBuildingG = [this.buildingGFirstFloorModel, this.buildingGEntrepisoFloorModel, this.buildingGSecondFloorModel, this.buildingGThirdFloorModel].includes(modelName) || modelName.includes('Edificio G');
     const isSede = this.isSedeModel(modelName);
+    const matchedBld = !isSede
+      ? this.buildingRegistry.getAllBuildings().find(b =>
+          b.id !== 'S' && b.floors.some(f => f.modelFile.toLowerCase() === modelName.toLowerCase())
+        )
+      : undefined;
+    const matchedFloor = matchedBld?.floors.find(f => f.modelFile.toLowerCase() === modelName.toLowerCase());
+
+    const isBuildingB = matchedBld?.id === 'B' || [this.buildingBFirstFloorModel, this.buildingBSecondFloorModel, this.buildingBThirdFloorModel].includes(modelName);
+    const isBuildingC = matchedBld?.id === 'C' || modelName.includes('Edificio C');
+    const isBuildingD = matchedBld?.id === 'D' || modelName.includes('Edificio D');
+    const isBuildingE = matchedBld?.id === 'E' || modelName.includes('Edificio E');
+    const isBuildingF = matchedBld?.id === 'F' || modelName.includes('Edificio F') || modelName.includes('Edificio_F');
+    const isBuildingG = matchedBld?.id === 'G' || modelName.includes('Edificio G');
+
     const modelRoot = isSede
       ? '/assets/3d-models/sede/'
-      : isBuildingB
-        ? '/assets/3d-models/Edificio B/'
-        : isBuildingC
-          ? '/assets/3d-models/Edificio C/'
-          : isBuildingD
-            ? '/assets/3d-models/Edificio D/'
-            : isBuildingE
-              ? '/assets/3d-models/Edificio E/'
-              : isBuildingF
-                ? '/assets/3d-models/Edificio F/'
-                : isBuildingG
-                  ? '/assets/3d-models/Edificio G/'
-                  : '/assets/3d-models/Edificio A/';
+      : matchedFloor?.modelDir || '/assets/3d-models/Edificio A/';
 
     // Actualizar el edificio actual
-    this.currentBuilding = isSede ? 'S' : (isBuildingB ? 'B' : (isBuildingC ? 'C' : (isBuildingD ? 'D' : (isBuildingE ? 'E' : (isBuildingF ? 'F' : (isBuildingG ? 'G' : 'A'))))));
+    this.currentBuilding = isSede ? 'S' : (matchedBld?.id || 'A');
 
     try {
       const result = await BABYLON.SceneLoader.ImportMeshAsync(
@@ -1993,8 +2038,10 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
       const allNodes = new BABYLON.TransformNode('modelRoot', this.scene);
       // guardar referencia para centrar la cámara mientras el modelo rote
       this.modelRoot = allNodes;
-      // Rotar el objeto para que el lado derecho quede al frente (90° en Y para Sede y Edificio C)
-      allNodes.rotation = (isSede || isBuildingC || isBuildingD || isBuildingE || isBuildingG) ? new BABYLON.Vector3(0, -Math.PI / 2, 0) : new BABYLON.Vector3(-Math.PI / 2, Math.PI, 0);
+      // Rotar el objeto para que el lado derecho quede al frente (90° en Y para modelos Y-up)
+      const isYUp = isSede || isBuildingC || isBuildingD || isBuildingE || isBuildingF || isBuildingG ||
+        ['H', 'J', 'K', 'L', 'M'].includes(this.currentBuilding);
+      allNodes.rotation = isYUp ? new BABYLON.Vector3(0, -Math.PI / 2, 0) : new BABYLON.Vector3(-Math.PI / 2, Math.PI, 0);
 
       meshes.forEach((mesh, index) => {
         mesh.isVisible = true;

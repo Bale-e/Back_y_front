@@ -1,0 +1,6 @@
+newmtl Modelo_Neutro
+Ka 0.1 0.1 0.1
+Kd 0.88 0.88 0.86
+Ks 0.03 0.03 0.03
+d 1
+illum 2

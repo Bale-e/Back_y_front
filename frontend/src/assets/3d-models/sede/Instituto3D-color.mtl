@@ -342,3 +342,17 @@ Ks 0.03 0.03 0.03
 Ns 8
 d 1
 illum 2
+
+newmtl Edificio_M_Pastel
+Ka .1 .1 .1
+Kd 0.933333 0.745098 0.843137
+Ks .03 .03 .03
+d 1
+illum 2
+
+newmtl Rotulo_M_Negro
+Ka .1 .1 .1
+Kd .04 .04 .04
+Ks .03 .03 .03
+d 1
+illum 2

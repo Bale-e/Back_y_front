@@ -169,7 +169,8 @@ export class BuildingRegistryService {
       corridorAxis: 'x',
       corridorFixedCoord: 0,
       floors: [
-        { number: 1, label: 'Piso 1', modelFile: 'Edificio F - Piso 1.obj', modelDir: '/assets/3d-models/Edificio F/', elevation: 0.05 }
+        { number: 1, label: 'Piso 1', modelFile: 'Edificio_F_Piso_1.obj', modelDir: '/assets/3d-models/Edificio F/', elevation: 0.05 },
+        { number: 2, label: 'Piso 2', modelFile: 'Edificio_F_Piso_2.obj', modelDir: '/assets/3d-models/Edificio F/', elevation: 0.41 }
       ],
       defaultStairs: [
         {
@@ -204,6 +205,83 @@ export class BuildingRegistryService {
           landing:   { x: 0.0, z: 0.0 },
           threshold: { x: 0.0, z: 0.0 }
         }
+      ]
+    });
+
+    // Edificio H
+    this.register({
+      id: 'H',
+      name: 'Edificio H',
+      center: { x: 0, y: 0, z: 0 },
+      rotation: { x: 0, y: -Math.PI / 2, z: 0 },
+      cameraBaseAlpha: 0,
+      cameraRadius: 28,
+      corridorAxis: 'x',
+      corridorFixedCoord: 0,
+      floors: [
+        { number: 1, label: 'Piso 1', modelFile: 'Edificio_H_Piso_1.obj', modelDir: '/assets/3d-models/Edificio H/', elevation: 0.05 }
+      ]
+    });
+
+    // Edificio J
+    this.register({
+      id: 'J',
+      name: 'Edificio J',
+      center: { x: 0, y: 0, z: 0 },
+      rotation: { x: 0, y: -Math.PI / 2, z: 0 },
+      cameraBaseAlpha: 0,
+      cameraRadius: 28,
+      corridorAxis: 'x',
+      corridorFixedCoord: 0,
+      floors: [
+        { number: 1, label: 'Piso 1', modelFile: 'Edificio_J_Piso_1.obj', modelDir: '/assets/3d-models/Edificio J/', elevation: 0.05 },
+        { number: 2, label: 'Piso 2', modelFile: 'Edificio_J_Piso_2.obj', modelDir: '/assets/3d-models/Edificio J/', elevation: 0.41 }
+      ]
+    });
+
+    // Edificio K
+    this.register({
+      id: 'K',
+      name: 'Edificio K',
+      center: { x: 0, y: 0, z: 0 },
+      rotation: { x: 0, y: -Math.PI / 2, z: 0 },
+      cameraBaseAlpha: 0,
+      cameraRadius: 28,
+      corridorAxis: 'x',
+      corridorFixedCoord: 0,
+      floors: [
+        { number: 1, label: 'Piso 1', modelFile: 'Edificio_K_Piso_1.obj', modelDir: '/assets/3d-models/Edificio K/', elevation: 0.05 },
+        { number: 2, label: 'Piso 2', modelFile: 'Edificio_K_Piso_2.obj', modelDir: '/assets/3d-models/Edificio K/', elevation: 0.41 }
+      ]
+    });
+
+    // Edificio L
+    this.register({
+      id: 'L',
+      name: 'Edificio L',
+      center: { x: 0, y: 0, z: 0 },
+      rotation: { x: 0, y: -Math.PI / 2, z: 0 },
+      cameraBaseAlpha: 0,
+      cameraRadius: 28,
+      corridorAxis: 'x',
+      corridorFixedCoord: 0,
+      floors: [
+        { number: 1, label: 'Piso 1', modelFile: 'Edificio_L_Piso_1.obj', modelDir: '/assets/3d-models/Edificio L/', elevation: 0.05 }
+      ]
+    });
+
+    // Edificio M
+    this.register({
+      id: 'M',
+      name: 'Edificio M',
+      center: { x: 0, y: 0, z: 0 },
+      rotation: { x: 0, y: -Math.PI / 2, z: 0 },
+      cameraBaseAlpha: 0,
+      cameraRadius: 28,
+      corridorAxis: 'x',
+      corridorFixedCoord: 0,
+      floors: [
+        { number: 1, label: 'Piso 1', modelFile: 'Edificio_M_Piso_1.obj', modelDir: '/assets/3d-models/Edificio M/', elevation: 0.05 }
       ]
     });
   }
