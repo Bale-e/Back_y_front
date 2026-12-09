@@ -67,7 +67,7 @@ export class BuildingRegistryService {
       center: { x: 38.8, y: 0, z: -10.4 },
       rotation: { x: -Math.PI / 2, y: Math.PI, z: 0 },
       scale: { x: 1.2, y: 1.2, z: 1.2 },
-      cameraBaseAlpha: 0,
+      cameraBaseAlpha: -Math.PI / 2,
       cameraRadius: 36.4,
       corridorAxis: 'z',
       corridorFixedCoord: -0.50,

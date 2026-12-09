@@ -717,6 +717,11 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
       return;
     }
 
+    // En Edificio C Piso 2, cuerpo18 (C_P2_Grupo_18) corresponde a la envolvente general, sin animación de enfoque
+    if (this.currentBuilding === 'C' && !isFirstFloor && normalizedMeshName === 'cuerpo18') {
+      return;
+    }
+
     const flippedBodiesFirstFloor = ['cuerpo3', 'cuerpo7', 'cuerpo18', 'cuerpo15', 'cuerpo4', 'cuerpo6',
     'cuerpo17', 'cuerpo16', 'cuerpo5', 'cuerpo79', 'cuerpo77', 'cuerpo76', 'cuerpo78']; // sin cambios, piso 1 funciona bien; B piso 1 internos
 
@@ -726,26 +731,29 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
 
     let shouldFlip = false;
     if (this.currentBuilding === 'C') {
-      const buildingCFlipped = ['cuerpo10', 'cuerpo11'];
+      const buildingCFlipped = isFirstFloor ? ['cuerpo10', 'cuerpo11'] : ['cuerpo1', 'cuerpo9'];
       shouldFlip = buildingCFlipped.includes(normalizedMeshName);
+    } else if (this.currentBuilding === 'B' && isSecondFloor) {
+      shouldFlip = false;
     } else if (isFirstFloor) {
       shouldFlip = flippedBodiesFirstFloor.includes(normalizedMeshName);
-                        } else if (isThirdFloor && this.currentBuilding === 'B') {
+    } else if (isThirdFloor && this.currentBuilding === 'B') {
       const buildingBThirdFloorFlipped = ['cuerpo7', 'cuerpo4', 'cuerpo1', 'cuerpo5'];
       shouldFlip = buildingBThirdFloorFlipped.includes(normalizedMeshName);
     } else if (isSecondFloor || isThirdFloor) {
       const side = this.babylonSceneService.getMeshFacingSide(meshName, 'z');
-      const invertForBuildingB = this.currentBuilding === 'B';
-      shouldFlip = invertForBuildingB ? side === -1 : side === 1;
+      shouldFlip = side === 1;
     }
 
-    const baseAlphaSecondFloor = Math.PI / 2;
+    const baseAlphaSecondFloor = this.currentBuilding === 'B' ? -Math.PI / 2 : Math.PI / 2;
     const baseAlphaThirdFloorA = Math.PI / 2;
     const baseAlphaThirdFloorB = 0;
     const baseAlphaBuildingC = Math.PI;
-    const buildingCReversedBodies = ['cuerpo13', 'cuerpo14'];
+    const buildingCPerpendicularBodies = isFirstFloor ? ['cuerpo13', 'cuerpo14'] : ['cuerpo12', 'cuerpo13'];
     const currentBaseAlpha = this.currentBuilding === 'C'
-      ? (buildingCReversedBodies.includes(normalizedMeshName) ? 1.5 : baseAlphaBuildingC)
+      ? (isFirstFloor && normalizedMeshName === 'cuerpo3'
+        ? -Math.PI / 2
+        : (buildingCPerpendicularBodies.includes(normalizedMeshName) ? Math.PI / 2 : baseAlphaBuildingC))
       : (this.currentBuilding === 'D' || this.currentBuilding === 'E'
         ? 0
         : (isSecondFloor
@@ -754,10 +762,9 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
             ? (this.currentBuilding === 'B' ? baseAlphaThirdFloorB : baseAlphaThirdFloorA)
             : Math.PI / 2)));
 
-            const isBuildingBFirstFloorTarget = this.currentBuilding === 'B' && this.currentFloor === this.buildingBFirstFloorModel;
-    const zoomRadius = isBuildingBFirstFloorTarget ? 15 : 15;
+    const zoomRadius = this.currentBuilding === 'C' ? 9 : 15;
 
-        if (isFirstFloor) {
+    if (isFirstFloor && this.currentBuilding !== 'C') {
       this.babylonSceneService.focusOnMesh(meshName, zoomRadius, 1800, shouldFlip);
     } else {
       this.babylonSceneService.focusOnMesh(meshName, zoomRadius, 1800, shouldFlip, currentBaseAlpha);

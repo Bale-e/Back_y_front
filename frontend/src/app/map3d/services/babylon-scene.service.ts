@@ -155,6 +155,7 @@ export class BabylonSceneService implements OnDestroy {
 
     this.ngZone.runOutsideAngular(() => {
       this.engine?.runRenderLoop(() => {
+        this.clampCameraAboveGround();
         this.scene?.render();
         this.updateScreenMarkers();
         this.handleAutoRotation();
@@ -180,6 +181,7 @@ export class BabylonSceneService implements OnDestroy {
     );
     this.camera.lowerRadiusLimit = 2;
     this.camera.upperRadiusLimit = 350;
+    this.applyCameraLimits();
     this.baseRadius = initialRadius;
     this.camera.attachControl(canvas, true);
 
@@ -191,6 +193,29 @@ export class BabylonSceneService implements OnDestroy {
     canvas.addEventListener('wheel', onInteraction, { passive: true });
     canvas.addEventListener('touchstart', onInteraction, { passive: true });
     canvas.addEventListener('touchmove', onInteraction, { passive: true });
+  }
+
+  private readonly minCameraBeta = 0.08;
+  private readonly maxCameraBeta = Math.PI / 2 - 0.16;
+
+  private applyCameraLimits(): void {
+    if (!this.camera) return;
+    this.camera.lowerBetaLimit = this.minCameraBeta;
+    this.camera.upperBetaLimit = this.maxCameraBeta;
+  }
+
+  private clampCameraAboveGround(): void {
+    if (!this.camera) return;
+    if (this.camera.upperBetaLimit !== this.maxCameraBeta || this.camera.lowerBetaLimit !== this.minCameraBeta) {
+      this.applyCameraLimits();
+    }
+    if (this.camera.target.y < 0) {
+      this.camera.target.y = 0;
+    }
+    if (this.camera.beta > this.maxCameraBeta) {
+      this.camera.beta = this.maxCameraBeta;
+      this.camera.inertialBetaOffset = 0;
+    }
   }
 
   public registerUserInteraction(): void {
