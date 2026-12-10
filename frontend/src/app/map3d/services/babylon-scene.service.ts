@@ -155,6 +155,7 @@ export class BabylonSceneService implements OnDestroy {
 
     this.ngZone.runOutsideAngular(() => {
       this.engine?.runRenderLoop(() => {
+        this.followInacapitoInRenderLoop();
         this.clampCameraAboveGround();
         this.scene?.render();
         this.updateScreenMarkers();
@@ -193,6 +194,38 @@ export class BabylonSceneService implements OnDestroy {
     canvas.addEventListener('wheel', onInteraction, { passive: true });
     canvas.addEventListener('touchstart', onInteraction, { passive: true });
     canvas.addEventListener('touchmove', onInteraction, { passive: true });
+  }
+
+  private isFollowingInacapito = false;
+  private readonly navigationFollowRadius = 16;
+
+  private followInacapitoInRenderLoop(): void {
+    if (!this.isFollowingInacapito || this.isUserInteracting || !this.camera) return;
+    const pos = this.inacapitoGuide.getCurrentPosition();
+    if (!pos) return;
+
+    const dir = this.inacapitoGuide.getWalkDirection();
+    const lookAhead = dir ? dir.scale(2.0) : BABYLON.Vector3.Zero();
+    const desiredTarget = new BABYLON.Vector3(pos.x + lookAhead.x, pos.y + 0.5, pos.z + lookAhead.z);
+    this.camera.target = BABYLON.Vector3.Lerp(this.camera.target, desiredTarget, 0.08);
+
+    if (dir && dir.lengthSquared() > 0.0001) {
+      const desiredAlpha = Math.atan2(-dir.z, -dir.x);
+      const twoPi = Math.PI * 2;
+      let diffAlpha = (desiredAlpha - this.camera.alpha) % twoPi;
+      if (diffAlpha > Math.PI) diffAlpha -= twoPi;
+      if (diffAlpha < -Math.PI) diffAlpha += twoPi;
+      this.camera.alpha += diffAlpha * 0.07;
+    }
+
+    const desiredBeta = 1.05;
+    this.camera.beta += (desiredBeta - this.camera.beta) * 0.06;
+
+    const diffRadius = this.navigationFollowRadius - this.camera.radius;
+    if (Math.abs(diffRadius) > 0.05) {
+      this.camera.radius += diffRadius * 0.06;
+      this.baseRadius = this.camera.radius;
+    }
   }
 
   private readonly minCameraBeta = 0.08;
@@ -2461,6 +2494,8 @@ export class BabylonSceneService implements OnDestroy {
       // Configurar a Inacapito y la línea de ruta en el piso
       const meshes = await this.inacapitoGuide.setupRoute(this.scene, worldPoints, isEntranceTransition);
       this.guideArrowMeshes.push(...meshes);
+      this.isFollowingInacapito = true;
+      this.isUserInteracting = false;
 
       // Mostrar el primer segmento y notificar callback
       this.showRouteStep(0, totalSegments, onSegmentDrawn);
@@ -2484,6 +2519,8 @@ export class BabylonSceneService implements OnDestroy {
     ) => void
   ): void {
     const total = totalSegments ?? this.inacapitoGuide.getSegmentCount();
+    this.isFollowingInacapito = true;
+    this.isUserInteracting = false;
     this.inacapitoGuide.goToStep(stepIndex, total, onSegmentDrawn);
   }
 
@@ -2541,12 +2578,56 @@ export class BabylonSceneService implements OnDestroy {
   }
 
   public clearGuideArrows(): void {
+    this.isFollowingInacapito = false;
     this.inacapitoGuide.clear();
     this.guideArrowMeshes.forEach(mesh => {
       if (!mesh.isDisposed()) mesh.dispose();
     });
     this.guideArrowMeshes = [];
     this.routeSegmentMeshes = [];
+  }
+
+  public zoomOutToBuildingOverview(durationMs = 900): void {
+    if (!this.camera) return;
+    this.isFollowingInacapito = false;
+    this.isUserInteracting = false;
+    const animId = ++this.meshFocusAnimId;
+
+    const isSede = this.currentBuilding === 'S' || this.isSedeModelName(this.currentFloorModel, this.currentBuilding);
+    const bldDef = this.buildingRegistry.getBuilding(this.currentBuilding);
+    const endTarget = BABYLON.Vector3.Zero();
+    const endRadius = isSede ? 210 : (bldDef?.cameraRadius ?? (this.currentBuilding === 'B' ? 36.4 : 28));
+    const endAlpha = isSede ? -Math.PI / 2 : (bldDef?.cameraBaseAlpha ?? (Math.PI / 4));
+    const endBeta = isSede ? 1.18 : Math.PI / 3;
+
+    const startTarget = this.camera.target.clone();
+    const startRadius = this.camera.radius;
+    const startAlpha = this.camera.alpha;
+    const startBeta = this.camera.beta;
+    const twoPi = Math.PI * 2;
+    let diffAlpha = (endAlpha - startAlpha) % twoPi;
+    if (diffAlpha > Math.PI) diffAlpha -= twoPi;
+    if (diffAlpha < -Math.PI) diffAlpha += twoPi;
+    const targetAlpha = startAlpha + diffAlpha;
+    const startTime = performance.now();
+
+    const step = () => {
+      if (animId !== this.meshFocusAnimId || !this.camera) return;
+      const elapsed = performance.now() - startTime;
+      const t = Math.min(elapsed / durationMs, 1);
+      const eased = 1 - Math.pow(1 - t, 3);
+
+      this.camera.target = BABYLON.Vector3.Lerp(startTarget, endTarget, eased);
+      this.camera.radius = startRadius + (endRadius - startRadius) * eased;
+      this.camera.alpha = startAlpha + (targetAlpha - startAlpha) * eased;
+      this.camera.beta = startBeta + (endBeta - startBeta) * eased;
+      this.baseRadius = this.camera.radius;
+
+      if (t < 1) {
+        requestAnimationFrame(step);
+      }
+    };
+    requestAnimationFrame(step);
   }
 
 
@@ -2737,8 +2818,11 @@ export class BabylonSceneService implements OnDestroy {
     return value >= 0 ? 1 : -1;
   }
 
+  private meshFocusAnimId = 0;
+
   public focusOnMesh(meshName: string, targetRadius = 6, durationMs = 700, flipAngle = false, baseAlpha = Math.PI / 2): void {
     if (!this.camera || !this.scene) return;
+    const animId = ++this.meshFocusAnimId;
 
     const targetMesh = this.getMeshByName(meshName);
     if (!targetMesh) return;
@@ -2761,7 +2845,7 @@ export class BabylonSceneService implements OnDestroy {
     const startTime = performance.now();
 
     const animateStep = () => {
-      if (!this.camera) return;
+      if (animId !== this.meshFocusAnimId || !this.camera) return;
       const elapsed = performance.now() - startTime;
       const t = Math.min(elapsed / durationMs, 1);
       const eased = 1 - Math.pow(1 - t, 3); // ease-out
