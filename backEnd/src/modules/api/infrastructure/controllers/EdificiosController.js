@@ -2,11 +2,13 @@ const listarEdificiosUseCase = require('../../../gestion_espacios/application/us
 const obtenerEdificioPorIdUseCase = require('../../../gestion_espacios/application/use-cases/ObtenerEdificioPorIdUseCase');
 const CrearEdificioUseCase = require('../../../gestion_espacios/application/use-cases/CrearEdificioUseCase');
 const ActualizarEdificioUseCase = require('../../../gestion_espacios/application/use-cases/ActualizarEdificioUseCase');
+const CambiarEstadoEdificioUseCase = require('../../../gestion_espacios/application/use-cases/CambiarEstadoEdificioUseCase');
 const EliminarEdificioUseCase = require('../../../gestion_espacios/application/use-cases/EliminarEdificioUseCase');
 const firestoreEdificioRepository = require('../../../gestion_espacios/infrastructure/repositories/FirestoreEdificioRepository');
 
 const crearEdificioUseCase = new CrearEdificioUseCase(firestoreEdificioRepository);
 const actualizarEdificioUseCase = new ActualizarEdificioUseCase(firestoreEdificioRepository);
+const cambiarEstadoEdificioUseCase = new CambiarEstadoEdificioUseCase(firestoreEdificioRepository);
 const eliminarEdificioUseCase = new EliminarEdificioUseCase(firestoreEdificioRepository);
 
 async function listarEdificios(req, res, next) {
@@ -66,6 +68,16 @@ async function actualizarEdificio(req, res, next) {
   }
 }
 
+async function cambiarEstadoEdificio(req, res, next) {
+  try {
+    const { id } = req.params;
+    const actualizado = await cambiarEstadoEdificioUseCase.execute(id, req.body, req.usuario);
+    res.json(actualizado);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function eliminarEdificio(req, res, next) {
   try {
     const { id } = req.params;
@@ -82,5 +94,6 @@ module.exports = {
   obtenerEdificioPorNombre,
   crearEdificio,
   actualizarEdificio,
+  cambiarEstadoEdificio,
   eliminarEdificio,
 };

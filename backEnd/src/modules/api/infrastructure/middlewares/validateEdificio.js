@@ -1,10 +1,12 @@
 const ValidationError = require('../../../../shared/domain/errors/ValidationError');
+const { ESTADOS } = require('../../../gestion_espacios/domain/services/ReglasEdificio');
 
 /**
  * Antes POST/PUT /edificios guardaban req.body tal cual en Firestore:
  * cualquier campo, de cualquier tipo y tamaño (incluido HTML que después el
  * mapa mostraba). Ahora solo se aceptan los campos que usa el panel, con
  * tipo y largo controlados; lo demás se rechaza.
+ * El campo "estado" NO se acepta aquí: solo cambia por PATCH /edificios/:id/estado.
  */
 const CAMPOS_PERMITIDOS = new Set(['Nombre', 'nombre', 'descripcion', 'Pisos', 'pisos', 'Piso', 'cuerpo', 'Cuerpo']);
 const TEXTO_SEGURO = /^[\p{L}\p{N} .,()\-_/º°#]+$/u;
@@ -69,6 +71,35 @@ function validarEdificio({ parcial = false } = {}) {
   };
 }
 
+// Cuerpo de PATCH /edificios/:id/estado:  { "estado": "CERRADO", "motivo": "texto" }
+function validarCambioEstado(req, res, next) {
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return next(new ValidationError('El cuerpo de la solicitud debe ser un objeto JSON.'));
+  }
+
+  const desconocidos = Object.keys(body).filter((k) => k !== 'estado' && k !== 'motivo');
+  if (desconocidos.length) {
+    return next(new ValidationError(`Campos no permitidos: ${desconocidos.join(', ')}`));
+  }
+
+  const estado = typeof body.estado === 'string' ? body.estado.trim().toUpperCase() : '';
+  if (!ESTADOS.includes(estado)) {
+    return next(new ValidationError(`Estado inválido. Valores permitidos: ${ESTADOS.join(', ')}.`));
+  }
+
+  let motivo = null;
+  if (body.motivo !== undefined && body.motivo !== null) {
+    if (typeof body.motivo !== 'string' || body.motivo.length > 200 || /[<>]/.test(body.motivo)) {
+      return next(new ValidationError('Motivo inválido (máx. 200 caracteres, sin < ni >).'));
+    }
+    motivo = body.motivo.trim() || null;
+  }
+
+  req.body = { estado, motivo };
+  next();
+}
+
 // IDs de documento de Firestore: alfanuméricos (sin "/" que cambiaría la ruta).
 function validarIdDocumento(req, res, next) {
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(String(req.params.id || ''))) {
@@ -77,4 +108,4 @@ function validarIdDocumento(req, res, next) {
   next();
 }
 
-module.exports = { validarEdificio, validarIdDocumento };
+module.exports = { validarEdificio, validarCambioEstado, validarIdDocumento };

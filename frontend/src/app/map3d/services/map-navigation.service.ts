@@ -223,6 +223,23 @@ export class MapNavigationService {
         };
       }
 
+      // Verificación directa para Biblioteca en Edificio A, Piso 2 (Cuerpo 31 y mallas internas)
+      const isEdificioA = currentBld === 'A' || claveActual === 'a' || /edificio\s*a/i.test(modelo);
+      const isPiso2 = pisoActual === 2 || /piso\s*2/i.test(modelo);
+      const libraryCuerpos = [31, 23, 26, 27, 28, 64, 65];
+
+      if (isEdificioA && isPiso2 && (libraryCuerpos.includes(cuerpoNum ?? -1) || /cuerpo31|biblioteca/i.test(cleanMesh))) {
+        return {
+          nombre: 'Biblioteca',
+          desc: 'Biblioteca INACAP — Centro de Recursos para el Aprendizaje. Libros, computadores, salas de estudio y préstamo de material bibliográfico — Edificio A, Piso 2.',
+          edificio: 'A',
+          piso: 'Piso 2',
+          cuerpo: 31,
+          tipo: 'Servicio',
+          isStair: false
+        };
+      }
+
       this.diag('sala_no_encontrada', {
         meshRecibido: meshName,
         cuerpoBuscado: cuerpoNum,
@@ -354,6 +371,36 @@ export class MapNavigationService {
           return name.includes(code);
         });
         if (target) return target;
+      }
+
+      // Búsqueda y resolución de Biblioteca
+      if (/biblioteca|library/i.test(query)) {
+        target = this.cachedLocations.find((loc: any) => {
+          const name = clean(loc.Nombre || loc.nombre || '');
+          const ed = (loc._edificioId || loc.Edificio || loc.edificio || '').toString().toUpperCase();
+          return /biblioteca|library/i.test(name) && (!ed || ed === 'A');
+        });
+        if (target) return target;
+
+        // Fallback dinámico para Biblioteca en Edificio A, Piso 2 (Cuerpo 31)
+        return {
+          id: 'biblioteca_A_P2',
+          Nombre: 'Biblioteca',
+          nombre: 'Biblioteca',
+          Tipo: 'Servicio',
+          tipo: 'Servicio',
+          Edificio: 'Edificio A',
+          edificio: 'A',
+          _edificioId: 'A',
+          _edificioNombre: 'Edificio A',
+          Piso: 'Piso 2',
+          piso: 'Piso 2',
+          Cuerpo: 31,
+          cuerpo: 31,
+          MeshName: 'Cuerpo31',
+          meshName: 'Cuerpo31',
+          coordenadas: { x: 41.05, y: 0.41, z: 11.70 }
+        } as any;
       }
 
       // 4. Búsqueda y resolución de Baños

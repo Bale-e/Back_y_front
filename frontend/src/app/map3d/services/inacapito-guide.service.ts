@@ -238,6 +238,17 @@ export class InacapitoGuideService {
     return createdMeshes;
   }
 
+  private activeDirection: BABYLON.Vector3 | null = null;
+
+  public getCurrentPosition(): BABYLON.Vector3 | null {
+    if (!this.activeRootNode || this.activeRootNode.isDisposed()) return null;
+    return this.activeRootNode.position.clone();
+  }
+
+  public getWalkDirection(): BABYLON.Vector3 | null {
+    return this.activeDirection ? this.activeDirection.clone() : null;
+  }
+
   /**
    * Muestra y anima a Inacapito a lo largo del segmento indicado.
    * Mientras el usuario permanece en ese paso, Inacapito camina en bucle
@@ -309,6 +320,8 @@ export class InacapitoGuideService {
     const scene = this.currentScene;
 
     // Orientar a Inacapito hacia el destino del segmento (manteniendo eje Y)
+    const dir = new BABYLON.Vector3(to.x - from.x, 0, to.z - from.z);
+    this.activeDirection = dir.lengthSquared() > 0.0001 ? dir.normalize() : this.activeDirection;
     const lookTarget = new BABYLON.Vector3(to.x, from.y, to.z);
     rootNode.position.copyFrom(from);
     rootNode.lookAt(lookTarget);
@@ -427,6 +440,7 @@ export class InacapitoGuideService {
    */
   public clear(): void {
     this.stopCurrentWalk();
+    this.activeDirection = null;
 
     if (this.activeAnimationGroup) {
       this.activeAnimationGroup.stop();

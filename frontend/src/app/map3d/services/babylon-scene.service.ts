@@ -155,6 +155,8 @@ export class BabylonSceneService implements OnDestroy {
 
     this.ngZone.runOutsideAngular(() => {
       this.engine?.runRenderLoop(() => {
+        this.followInacapitoInRenderLoop();
+        this.clampCameraAboveGround();
         this.scene?.render();
         this.updateScreenMarkers();
         this.handleAutoRotation();
@@ -180,6 +182,7 @@ export class BabylonSceneService implements OnDestroy {
     );
     this.camera.lowerRadiusLimit = 2;
     this.camera.upperRadiusLimit = 350;
+    this.applyCameraLimits();
     this.baseRadius = initialRadius;
     this.camera.attachControl(canvas, true);
 
@@ -191,6 +194,61 @@ export class BabylonSceneService implements OnDestroy {
     canvas.addEventListener('wheel', onInteraction, { passive: true });
     canvas.addEventListener('touchstart', onInteraction, { passive: true });
     canvas.addEventListener('touchmove', onInteraction, { passive: true });
+  }
+
+  private isFollowingInacapito = false;
+  private readonly navigationFollowRadius = 16;
+
+  private followInacapitoInRenderLoop(): void {
+    if (!this.isFollowingInacapito || this.isUserInteracting || !this.camera) return;
+    const pos = this.inacapitoGuide.getCurrentPosition();
+    if (!pos) return;
+
+    const dir = this.inacapitoGuide.getWalkDirection();
+    const lookAhead = dir ? dir.scale(2.0) : BABYLON.Vector3.Zero();
+    const desiredTarget = new BABYLON.Vector3(pos.x + lookAhead.x, pos.y + 0.5, pos.z + lookAhead.z);
+    this.camera.target = BABYLON.Vector3.Lerp(this.camera.target, desiredTarget, 0.08);
+
+    if (dir && dir.lengthSquared() > 0.0001) {
+      const desiredAlpha = Math.atan2(-dir.z, -dir.x);
+      const twoPi = Math.PI * 2;
+      let diffAlpha = (desiredAlpha - this.camera.alpha) % twoPi;
+      if (diffAlpha > Math.PI) diffAlpha -= twoPi;
+      if (diffAlpha < -Math.PI) diffAlpha += twoPi;
+      this.camera.alpha += diffAlpha * 0.07;
+    }
+
+    const desiredBeta = 1.05;
+    this.camera.beta += (desiredBeta - this.camera.beta) * 0.06;
+
+    const diffRadius = this.navigationFollowRadius - this.camera.radius;
+    if (Math.abs(diffRadius) > 0.05) {
+      this.camera.radius += diffRadius * 0.06;
+      this.baseRadius = this.camera.radius;
+    }
+  }
+
+  private readonly minCameraBeta = 0.08;
+  private readonly maxCameraBeta = Math.PI / 2 - 0.16;
+
+  private applyCameraLimits(): void {
+    if (!this.camera) return;
+    this.camera.lowerBetaLimit = this.minCameraBeta;
+    this.camera.upperBetaLimit = this.maxCameraBeta;
+  }
+
+  private clampCameraAboveGround(): void {
+    if (!this.camera) return;
+    if (this.camera.upperBetaLimit !== this.maxCameraBeta || this.camera.lowerBetaLimit !== this.minCameraBeta) {
+      this.applyCameraLimits();
+    }
+    if (this.camera.target.y < 0) {
+      this.camera.target.y = 0;
+    }
+    if (this.camera.beta > this.maxCameraBeta) {
+      this.camera.beta = this.maxCameraBeta;
+      this.camera.inertialBetaOffset = 0;
+    }
   }
 
   public registerUserInteraction(): void {
@@ -779,21 +837,15 @@ export class BabylonSceneService implements OnDestroy {
    */
   public identifyBuildingFromMesh(meshName: string, mesh?: BABYLON.AbstractMesh | null): BuildingId | null {
     const buildingGroup = (mesh?.metadata as any)?.buildingGroup;
-    if (buildingGroup) {
-      if (/^A$/i.test(buildingGroup)) return 'A';
-      if (/^B$/i.test(buildingGroup)) return 'B';
-      if (/^C$/i.test(buildingGroup)) return 'C';
-      if (/^D$/i.test(buildingGroup)) return 'D';
-      if (/^E$/i.test(buildingGroup)) return 'E';
-      if (/^F$/i.test(buildingGroup)) return 'F';
-      if (/^G$/i.test(buildingGroup)) return 'G';
+    if (buildingGroup && /^[A-HJ-M]$/i.test(buildingGroup)) {
+      return buildingGroup.toUpperCase() as BuildingId;
     }
     if (!meshName) return null;
     const normalized = meshName.replace(/[^a-z0-9]/gi, '').toLowerCase();
 
     // Edificio A: Mesh 121
     if (
-      /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$)|a1(?![0-9]))/i.test(meshName) ||
       normalized === 'a' ||
       normalized.startsWith('amm') ||
       normalized.includes('mesh121') ||
@@ -801,14 +853,14 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group67') ||
       normalized.includes('group66') ||
       normalized.includes('edificioa') ||
-      normalized.includes('a1')
+      /^a1(?![0-9])/i.test(normalized)
     ) {
       return 'A';
     }
 
     // Edificio B: Mesh 159
     if (
-      /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$)|b1(?![0-9]))/i.test(meshName) ||
       normalized === 'b' ||
       normalized.startsWith('bmm') ||
       normalized.includes('mesh159') ||
@@ -817,14 +869,14 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group70') ||
       normalized.includes('group69') ||
       normalized.includes('edificiob') ||
-      normalized.includes('b1')
+      /^b1(?![0-9])/i.test(normalized)
     ) {
       return 'B';
     }
 
     // Edificio C: Mesh 168
     if (
-      /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$)|c1(?![0-9]))/i.test(meshName) ||
       normalized === 'c' ||
       normalized.startsWith('cmm') ||
       normalized.includes('mesh168') ||
@@ -833,14 +885,14 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group81') ||
       normalized.includes('group80') ||
       normalized.includes('edificioc') ||
-      normalized.includes('c1')
+      /^c1(?![0-9])/i.test(normalized)
     ) {
       return 'C';
     }
 
     // Edificio D: Mesh 65
     if (
-      /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$)|d1(?![0-9]))/i.test(meshName) ||
       normalized === 'd' ||
       normalized.startsWith('dmm') ||
       normalized.includes('mesh65') ||
@@ -849,42 +901,64 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group36') ||
       normalized.includes('group35') ||
       normalized.includes('edificiod') ||
-      normalized.includes('d1')
+      /^d1(?![0-9])/i.test(normalized)
     ) {
       return 'D';
     }
 
     // Edificio E
     if (
-      /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$)|e1(?![0-9]))/i.test(meshName) ||
       normalized === 'e' ||
       normalized.startsWith('emm') ||
       normalized.includes('edificioe') ||
-      normalized.includes('e1')
+      /^e1(?![0-9])/i.test(normalized)
     ) {
       return 'E';
     }
 
     // Edificio F
     if (
-      /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$)|f1(?![0-9]))/i.test(meshName) ||
       normalized === 'f' ||
       normalized.startsWith('fmm') ||
       normalized.includes('edificiof') ||
-      normalized.includes('f1')
+      /^f1(?![0-9])/i.test(normalized)
     ) {
       return 'F';
     }
 
     // Edificio G
     if (
-      /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$)|g1(?![0-9]))/i.test(meshName) ||
       normalized === 'g' ||
       normalized.startsWith('gmm') ||
       normalized.includes('edificiog') ||
-      normalized.includes('g1')
+      /^g1(?![0-9])/i.test(normalized)
     ) {
       return 'G';
+    }
+
+    // Edificios H, J, K, L, M (en Instituto3D-color.obj: L/L_mm* corresponde a K, y L_Anexo corresponde a L)
+    if (/^l_?anexo/i.test(meshName)) {
+      return 'L';
+    }
+    if (/^l(?=[_\-\s]|_mm|$)/i.test(meshName) || normalized === 'l' || normalized.startsWith('lmm')) {
+      return 'K';
+    }
+
+    for (const letter of ['H', 'J', 'K', 'L', 'M'] as const) {
+      const lower = letter.toLowerCase();
+      const re = new RegExp(`^(?:${lower}(?=[_\\-\\s]|_mm|$)|edificio[\\s_\\-]*${lower}(?=[_\\-\\s]|$)|${lower}1(?![0-9]))`, 'i');
+      if (
+        re.test(meshName) ||
+        normalized === lower ||
+        normalized.startsWith(`${lower}mm`) ||
+        normalized.includes(`edificio${lower}`) ||
+        new RegExp(`^${lower}1(?![0-9])`, 'i').test(normalized)
+      ) {
+        return letter;
+      }
     }
 
     return null;
@@ -897,20 +971,29 @@ export class BabylonSceneService implements OnDestroy {
     const parentNode = root || this.modelRoot;
     if (!parentNode) return [];
     const regex = building === 'A'
-      ? /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$))|mesh121|group67|group66|edificioa|a1/i
+      ? /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$)|a1(?![0-9]))|mesh121|group67|group66|edificioa/i
       : building === 'B'
-        ? /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$))|mesh159|group77|group70|group69|edificiob|b1/i
+        ? /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$)|b1(?![0-9]))|mesh159|group77|group70|group69|edificiob/i
         : building === 'C'
-          ? /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$))|mesh168|group82|group81|group80|edificioc|c1/i
+          ? /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$)|c1(?![0-9]))|mesh168|group82|group81|group80|edificioc/i
           : building === 'D'
-            ? /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$))|mesh65|group37|group36|group35|edificiod|d1/i
+            ? /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$)|d1(?![0-9]))|mesh65|group37|group36|group35|edificiod/i
             : building === 'E'
-              ? /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$))|edificioe|e1/i
+              ? /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$)|e1(?![0-9]))|edificioe/i
               : building === 'F'
-                ? /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$))|edificiof|f1/i
+                ? /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$)|f1(?![0-9]))|edificiof/i
                 : building === 'G'
-                  ? /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$))|edificiog|g1/i
-                  : /^$/;
+                  ? /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$)|g1(?![0-9]))|edificiog/i
+                  : building === 'K'
+                    ? /^(?:k(?=[_\-\s]|_mm|$)|edificio[\s_\-]*k(?=[_\-\s]|$)|k1(?![0-9])|l(?!_?anexo)(?=[_\-\s]|_mm|$))|edificiok/i
+                    : building === 'L'
+                      ? /^(?:l_?anexo|edificio[\s_\-]*l(?=[_\-\s]|$)|l1(?![0-9]))|edificiol/i
+                      : /^[HJM]$/i.test(building)
+                        ? new RegExp(
+                            `^(?:${building.toLowerCase()}(?=[_\\-\\s]|_mm|$)|edificio[\\s_\\-]*${building.toLowerCase()}(?=[_\\-\\s]|$)|${building.toLowerCase()}1(?![0-9]))|edificio${building.toLowerCase()}`,
+                            'i'
+                          )
+                        : /^$/;
 
     return parentNode.getChildMeshes(false).filter(m => {
       const meta = (m.metadata as any)?.buildingGroup;
@@ -2411,6 +2494,8 @@ export class BabylonSceneService implements OnDestroy {
       // Configurar a Inacapito y la línea de ruta en el piso
       const meshes = await this.inacapitoGuide.setupRoute(this.scene, worldPoints, isEntranceTransition);
       this.guideArrowMeshes.push(...meshes);
+      this.isFollowingInacapito = true;
+      this.isUserInteracting = false;
 
       // Mostrar el primer segmento y notificar callback
       this.showRouteStep(0, totalSegments, onSegmentDrawn);
@@ -2434,6 +2519,8 @@ export class BabylonSceneService implements OnDestroy {
     ) => void
   ): void {
     const total = totalSegments ?? this.inacapitoGuide.getSegmentCount();
+    this.isFollowingInacapito = true;
+    this.isUserInteracting = false;
     this.inacapitoGuide.goToStep(stepIndex, total, onSegmentDrawn);
   }
 
@@ -2491,12 +2578,56 @@ export class BabylonSceneService implements OnDestroy {
   }
 
   public clearGuideArrows(): void {
+    this.isFollowingInacapito = false;
     this.inacapitoGuide.clear();
     this.guideArrowMeshes.forEach(mesh => {
       if (!mesh.isDisposed()) mesh.dispose();
     });
     this.guideArrowMeshes = [];
     this.routeSegmentMeshes = [];
+  }
+
+  public zoomOutToBuildingOverview(durationMs = 900): void {
+    if (!this.camera) return;
+    this.isFollowingInacapito = false;
+    this.isUserInteracting = false;
+    const animId = ++this.meshFocusAnimId;
+
+    const isSede = this.currentBuilding === 'S' || this.isSedeModelName(this.currentFloorModel, this.currentBuilding);
+    const bldDef = this.buildingRegistry.getBuilding(this.currentBuilding);
+    const endTarget = BABYLON.Vector3.Zero();
+    const endRadius = isSede ? 210 : (bldDef?.cameraRadius ?? (this.currentBuilding === 'B' ? 36.4 : 28));
+    const endAlpha = isSede ? -Math.PI / 2 : (bldDef?.cameraBaseAlpha ?? (Math.PI / 4));
+    const endBeta = isSede ? 1.18 : Math.PI / 3;
+
+    const startTarget = this.camera.target.clone();
+    const startRadius = this.camera.radius;
+    const startAlpha = this.camera.alpha;
+    const startBeta = this.camera.beta;
+    const twoPi = Math.PI * 2;
+    let diffAlpha = (endAlpha - startAlpha) % twoPi;
+    if (diffAlpha > Math.PI) diffAlpha -= twoPi;
+    if (diffAlpha < -Math.PI) diffAlpha += twoPi;
+    const targetAlpha = startAlpha + diffAlpha;
+    const startTime = performance.now();
+
+    const step = () => {
+      if (animId !== this.meshFocusAnimId || !this.camera) return;
+      const elapsed = performance.now() - startTime;
+      const t = Math.min(elapsed / durationMs, 1);
+      const eased = 1 - Math.pow(1 - t, 3);
+
+      this.camera.target = BABYLON.Vector3.Lerp(startTarget, endTarget, eased);
+      this.camera.radius = startRadius + (endRadius - startRadius) * eased;
+      this.camera.alpha = startAlpha + (targetAlpha - startAlpha) * eased;
+      this.camera.beta = startBeta + (endBeta - startBeta) * eased;
+      this.baseRadius = this.camera.radius;
+
+      if (t < 1) {
+        requestAnimationFrame(step);
+      }
+    };
+    requestAnimationFrame(step);
   }
 
 
@@ -2687,8 +2818,11 @@ export class BabylonSceneService implements OnDestroy {
     return value >= 0 ? 1 : -1;
   }
 
+  private meshFocusAnimId = 0;
+
   public focusOnMesh(meshName: string, targetRadius = 6, durationMs = 700, flipAngle = false, baseAlpha = Math.PI / 2): void {
     if (!this.camera || !this.scene) return;
+    const animId = ++this.meshFocusAnimId;
 
     const targetMesh = this.getMeshByName(meshName);
     if (!targetMesh) return;
@@ -2711,7 +2845,7 @@ export class BabylonSceneService implements OnDestroy {
     const startTime = performance.now();
 
     const animateStep = () => {
-      if (!this.camera) return;
+      if (animId !== this.meshFocusAnimId || !this.camera) return;
       const elapsed = performance.now() - startTime;
       const t = Math.min(elapsed / durationMs, 1);
       const eased = 1 - Math.pow(1 - t, 3); // ease-out
@@ -2847,7 +2981,10 @@ export class BabylonSceneService implements OnDestroy {
       }
 
       // La sala va por separado si la malla lleva el código de sala (ej. E101, D201, C102)
-      const salaLabel = roomMatch ? `Sala ${roomMatch[0].toUpperCase()}` : '';
+      let salaLabel = roomMatch ? `Sala ${roomMatch[0].toUpperCase()}` : '';
+      if (this.currentBuilding === 'A' && (cleanR === 'cuerpo31' || cleanR.includes('biblioteca') || cMatch?.[1] === '31')) {
+        salaLabel = 'Biblioteca';
+      }
 
       this.lastHoveredCoords = pickedPoint.clone();
       this.lastHoveredMeshName = resolvedName;

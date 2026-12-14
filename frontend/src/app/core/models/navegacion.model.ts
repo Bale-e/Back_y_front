@@ -1,4 +1,4 @@
-export type BuildingId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'S' | string;
+export type BuildingId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'J' | 'K' | 'L' | 'M' | 'S' | string;
 
 export interface FloorDefinition {
   number: number;
