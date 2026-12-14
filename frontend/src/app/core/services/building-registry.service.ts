@@ -186,12 +186,12 @@ export class BuildingRegistryService {
     this.register({
       id: 'G',
       name: 'Edificio G',
-      center: { x: 35.0, y: 0, z: -40.0 },
+      center: { x: -22.65, y: 0, z: -31.08 },
       rotation: { x: 0, y: -Math.PI / 2, z: 0 },
       cameraBaseAlpha: 0,
       cameraRadius: 28,
-      corridorAxis: 'x',
-      corridorFixedCoord: 0,
+      corridorAxis: 'z',
+      corridorFixedCoord: -0.35,
       floors: [
         { number: 1, label: 'Piso 1', modelFile: 'Edificio G - Piso 1.obj', modelDir: '/assets/3d-models/Edificio G/', elevation: 0.05 },
         { number: 1.5, label: 'Entrepiso', modelFile: 'Edificio G - Piso 2.obj', modelDir: '/assets/3d-models/Edificio G/', elevation: 0.25 },
@@ -201,9 +201,9 @@ export class BuildingRegistryService {
       defaultStairs: [
         {
           nombre: 'Escalera Edificio G',
-          worldPos: { x: 0.0, z: 0.0 },
-          landing:   { x: 0.0, z: 0.0 },
-          threshold: { x: 0.0, z: 0.0 }
+          worldPos: { x: -3.80, z: -8.60 },
+          landing:   { x: -3.80, z: -8.60 },
+          threshold: { x: -0.35, z: -8.60 }
         }
       ]
     });

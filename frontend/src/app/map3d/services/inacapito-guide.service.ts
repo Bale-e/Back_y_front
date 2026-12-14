@@ -8,6 +8,7 @@ import * as BABYLON from 'babylonjs';
 
 export const INACAPITO_MODEL_URL = 'assets/3d-models/Inacapito/inacapito_walking.glb';
 export const INACAPITO_DEFAULT_SCALE = 80;
+export const INACAPITO_SEDE_SCALE = 140;
 export const ROUTE_LINE_COLOR = new BABYLON.Color3(0.92, 0.12, 0.12);
 
 @Injectable({
@@ -37,6 +38,7 @@ export class InacapitoGuideService {
   private currentWorldPoints: BABYLON.Vector3[] = [];
   private activeStepIndex = 0;
   private isCurrentEntranceTransition = false;
+  private isSedeRouteActive = false;
 
   // Control de animación de movimiento
   private walkObserver: BABYLON.Observer<BABYLON.Scene> | null = null;
@@ -74,12 +76,14 @@ export class InacapitoGuideService {
   public async setupRoute(
     scene: BABYLON.Scene,
     worldPoints: BABYLON.Vector3[],
-    isEntranceTransition = false
+    isEntranceTransition = false,
+    isSedeRoute = false
   ): Promise<BABYLON.AbstractMesh[]> {
     this.clear();
     this.currentScene = scene;
     this.currentWorldPoints = worldPoints.map(p => p.clone());
     this.isCurrentEntranceTransition = isEntranceTransition;
+    this.isSedeRouteActive = isSedeRoute;
 
     if (worldPoints.length < 2) {
       return [];
@@ -103,8 +107,10 @@ export class InacapitoGuideService {
       if (segDist <= 0.05) continue;
 
       const segDir = to.subtract(from).normalize();
-      const dashLength = 0.22;
-      const gapLength  = 0.14;
+      const scaleFactor = this.isSedeRouteActive ? 2.8 : 1;
+      const dashLength = 0.22 * scaleFactor;
+      const gapLength  = 0.14 * scaleFactor;
+      const tubeRadius = this.isSedeRouteActive ? 0.11 : 0.045;
       const stepDist   = dashLength + gapLength;
 
       const mat = new BABYLON.StandardMaterial(`inacapitoRouteMat_${i}`, scene);
@@ -126,7 +132,7 @@ export class InacapitoGuideService {
 
           const tube = BABYLON.MeshBuilder.CreateTube(`inacapitoRouteDash_${i}_${dashIndex}`, {
             path: [p1, p2],
-            radius: 0.045, // grosor nítido y visible
+            radius: tubeRadius, // grosor nítido y visible
             tessellation: 8,
             cap: BABYLON.Mesh.CAP_ALL,
             updatable: false
@@ -196,8 +202,8 @@ export class InacapitoGuideService {
         });
       });
 
-      // Escalar al tamaño deseado (300% de la escala inicial)
-      const scale = INACAPITO_DEFAULT_SCALE;
+      // Escalar al tamaño deseado
+      const scale = this.isSedeRouteActive ? INACAPITO_SEDE_SCALE : INACAPITO_DEFAULT_SCALE;
       rootNode.scaling = new BABYLON.Vector3(scale, scale, scale);
 
       // Configurar animación de caminar
@@ -332,8 +338,10 @@ export class InacapitoGuideService {
     }
 
     const distance = BABYLON.Vector3.Distance(from, to);
-    const speed = 1.6; // unidades por segundo
-    const durationMs = Math.max(1200, Math.min(4500, (distance / speed) * 1000));
+    const speed = this.isSedeRouteActive ? 6.5 : 1.6; // unidades por segundo
+    const durationMs = this.isSedeRouteActive
+      ? Math.max(900, Math.min(3600, (distance / speed) * 1000))
+      : Math.max(1200, Math.min(4500, (distance / speed) * 1000));
 
     let startTime = performance.now();
 
@@ -355,7 +363,8 @@ export class InacapitoGuideService {
       // Zancada de entrada natural al aparecer desde el conector inter-edificio
       if (this.isCurrentEntranceTransition && expectedStepIdx === 0) {
         const entranceFactor = Math.min(1.0, progress / 0.35);
-        const curScale = INACAPITO_DEFAULT_SCALE * (0.82 + 0.18 * entranceFactor);
+        const baseScale = this.isSedeRouteActive ? INACAPITO_SEDE_SCALE : INACAPITO_DEFAULT_SCALE;
+        const curScale = baseScale * (0.82 + 0.18 * entranceFactor);
         rootNode.scaling.set(curScale, curScale, curScale);
       }
 
@@ -471,6 +480,7 @@ export class InacapitoGuideService {
 
     this.currentWorldPoints = [];
     this.activeStepIndex = 0;
+    this.isSedeRouteActive = false;
     this.currentScene = null;
   }
 }
