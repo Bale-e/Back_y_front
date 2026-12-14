@@ -34,69 +34,148 @@
 .floor-action__dialog {
   display: none;
   position: absolute;
-  bottom: 70px;
-  left: 0;
-  background: rgba(18, 24, 38, 0.95);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  bottom: 0;
+  left: 68px;
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 16px;
-  padding: 16px;
-  width: 220px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  padding: 12px;
+  width: 244px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
 
   &.visible {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    animation: fadeIn 0.2s ease-out;
+    gap: 10px;
+    animation: fadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
 
   .dialog-title {
     margin: 0;
-    font-size: 0.95rem;
+    font-size: 0.85rem;
     font-weight: 600;
+    letter-spacing: 0.02em;
+    color: #f8fafc;
+  }
+
+  .dialog-close-x {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 0.75rem;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease, color 0.15s ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+    }
+  }
+}
+
+.building-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.building-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 8px 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &__letter {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.1;
     color: #ffffff;
-    text-align: center;
+  }
+
+  &__sub {
+    font-size: 0.62rem;
+    letter-spacing: 0.02em;
+    color: rgba(226, 232, 240, 0.65);
+  }
+
+  &:hover {
+    transform: translateY(-1px);
+    background: linear-gradient(135deg, #ff8c00, #ff5500);
+    border-color: rgba(255, 140, 0, 0.9);
+    box-shadow: 0 4px 12px rgba(255, 85, 0, 0.35);
+
+    .building-tile__sub {
+      color: rgba(255, 255, 255, 0.9);
+    }
+  }
+
+  &:active {
+    transform: translateY(0);
   }
 }
 
 .floor-action__dialog-buttons {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 
   button {
-    padding: 10px 14px;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 8px 12px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 8px;
-    color: #e0e6ed;
-    font-size: 0.9rem;
+    color: #e2e8f0;
+    font-size: 0.84rem;
+    font-weight: 500;
     cursor: pointer;
     transition: all 0.15s ease;
 
     &:hover {
-      background: #ff7a00;
+      background: linear-gradient(135deg, #ff8c00, #ff5500);
       color: #ffffff;
-      border-color: #ff7a00;
+      border-color: rgba(255, 140, 0, 0.9);
+    }
+
+    &.main-map-btn {
+      margin-top: 2px;
+      background: rgba(255, 140, 0, 0.14);
+      border-color: rgba(255, 140, 0, 0.35);
+      color: #fdba74;
+
+      &:hover {
+        background: linear-gradient(135deg, #ff8c00, #ff5500);
+        color: #ffffff;
+      }
     }
   }
 }
 
-.floor-action__dialog-close {
-  background: transparent;
-  border: none;
-  color: rgba(255, 255, 255, 0.5);
-  font-size: 0.8rem;
-  cursor: pointer;
-  align-self: center;
-
-  &:hover {
-    color: #ffffff;
-  }
-}
-
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateX(-6px) scale(0.97); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
 }

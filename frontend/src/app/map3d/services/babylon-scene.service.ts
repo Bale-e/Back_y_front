@@ -235,17 +235,23 @@ export class BabylonSceneService implements OnDestroy {
     }
   }
 
+  private readonly preventCameraBelowGround = true;
   private readonly minCameraBeta = 0.08;
   private readonly maxCameraBeta = Math.PI / 2 - 0.16;
 
   private applyCameraLimits(): void {
     if (!this.camera) return;
+    if (!this.preventCameraBelowGround) {
+      this.camera.lowerBetaLimit = 0.01;
+      this.camera.upperBetaLimit = Math.PI - 0.01;
+      return;
+    }
     this.camera.lowerBetaLimit = this.minCameraBeta;
     this.camera.upperBetaLimit = this.maxCameraBeta;
   }
 
   private clampCameraAboveGround(): void {
-    if (!this.camera) return;
+    if (!this.preventCameraBelowGround || !this.camera) return;
     if (this.camera.upperBetaLimit !== this.maxCameraBeta || this.camera.lowerBetaLimit !== this.minCameraBeta) {
       this.applyCameraLimits();
     }
@@ -1251,16 +1257,22 @@ export class BabylonSceneService implements OnDestroy {
 
     this.highlightedBuildingMeshes = meshes;
 
-    // Color temático distintivo para cada edificio
-    const glowColor = building === 'A'
-      ? new BABYLON.Color3(1.0, 0.45, 0.08)  // Naranja característico INACAP
-      : building === 'B'
-        ? new BABYLON.Color3(0.08, 0.75, 1.0) // Cian tecnológico
-        : building === 'D'
-          ? new BABYLON.Color3(0.85, 0.25, 0.85) // Violeta
-          : building === 'E'
-            ? new BABYLON.Color3(0.95, 0.75, 0.10) // Ámbar / Dorado
-            : new BABYLON.Color3(0.15, 0.88, 0.45); // Verde esmeralda
+    // Color temático distintivo para cada edificio (A-E sin cambios; F-M según color del edificio en Sede)
+    const glowColorMap: Partial<Record<BuildingId, BABYLON.Color3>> = {
+      A: new BABYLON.Color3(1.0, 0.45, 0.08),  // Naranja característico INACAP
+      B: new BABYLON.Color3(0.08, 0.75, 1.0),  // Cian tecnológico
+      C: new BABYLON.Color3(0.15, 0.88, 0.45), // Verde esmeralda
+      D: new BABYLON.Color3(0.85, 0.25, 0.85), // Violeta
+      E: new BABYLON.Color3(0.95, 0.75, 0.10), // Ámbar / Dorado
+      F: new BABYLON.Color3(0.22, 0.85, 0.98), // Celeste / Cian claro
+      G: new BABYLON.Color3(0.96, 0.72, 0.35), // Durazno / Ocre cálido
+      H: new BABYLON.Color3(0.98, 0.90, 0.32), // Amarillo
+      J: new BABYLON.Color3(0.58, 0.62, 0.96), // Lavanda / Azul violáceo
+      K: new BABYLON.Color3(0.94, 0.58, 0.68), // Rosa malva
+      L: new BABYLON.Color3(0.45, 0.90, 0.72), // Verde menta
+      M: new BABYLON.Color3(0.96, 0.52, 0.78), // Rosado
+    };
+    const glowColor = glowColorMap[building] ?? new BABYLON.Color3(0.15, 0.88, 0.45);
 
     // Capa de resplandor (HighlightLayer)
     if (!this.highlightLayer && this.scene) {
@@ -2620,7 +2632,7 @@ export class BabylonSceneService implements OnDestroy {
       }
     }
 
-    // Marcador Edificio C y Sede (desde Edificio E)
+    // Marcador Edificio C (desde Edificio E)
     if (this.currentBuilding === 'E') {
       const projC = projectWorldPointOnGround(-10.257817831379821, 0.5507832656850731, 0.05, 0.28873252858175036);
       markers.push({
@@ -2631,30 +2643,10 @@ export class BabylonSceneService implements OnDestroy {
         visible: projC.visible,
         type: 'building-c'
       });
-
-      const proj = projectWorldPointOnGround(0, 0);
-      markers.push({
-        id: 'marker-sede',
-        label: '→ Ir a Sede Renca',
-        x: proj.x,
-        y: proj.y,
-        visible: proj.visible,
-        type: 'sede'
-      });
     }
 
-    // Marcador Sede y Edificio C (desde Edificio D)
+    // Marcador Edificio C (desde Edificio D)
     if (this.currentBuilding === 'D') {
-      const proj = projectWorldPointOnGround(-0.11450809982627064, -11.112192515863468);
-      markers.push({
-        id: 'marker-sede',
-        label: '→ Ir a Sede Renca',
-        x: proj.x,
-        y: proj.y,
-        visible: proj.visible,
-        type: 'sede'
-      });
-
       // Marcador Edificio C (desde Edificio D Piso 1)
       if (/piso\s*1/i.test(this.currentFloorModel)) {
         const projC = projectWorldPointOnGround(-0.11572859910553213, 10.9685030423099);

@@ -186,16 +186,16 @@ export class InacapitoGuideService {
             if (m.material instanceof BABYLON.PBRMaterial) {
               const pbr = m.material.clone(`inacapitoRedPBR_${m.name}`) as BABYLON.PBRMaterial;
               pbr.albedoTexture = null;
-              pbr.albedoColor = new BABYLON.Color3(0.95, 0.12, 0.12); // Rojo institucional INACAP
-              pbr.emissiveColor = new BABYLON.Color3(0.35, 0.08, 0.08); // Brillo tenue rojo para destacar en el mapa
+              pbr.albedoColor = new BABYLON.Color3(1.0, 0.02, 0.02); // Rojo intenso
+              pbr.emissiveColor = new BABYLON.Color3(0.55, 0.0, 0.0); // Brillo rojo intenso para destacar en el mapa
               pbr.roughness = 0.4;
               pbr.metallic = 0.1;
               m.material = pbr;
             } else if (m.material instanceof BABYLON.StandardMaterial) {
               const std = m.material.clone(`inacapitoRedStd_${m.name}`) as BABYLON.StandardMaterial;
               std.diffuseTexture = null;
-              std.diffuseColor = new BABYLON.Color3(0.95, 0.12, 0.12);
-              std.emissiveColor = new BABYLON.Color3(0.35, 0.08, 0.08);
+              std.diffuseColor = new BABYLON.Color3(1.0, 0.02, 0.02);
+              std.emissiveColor = new BABYLON.Color3(0.55, 0.0, 0.0);
               m.material = std;
             }
           }
