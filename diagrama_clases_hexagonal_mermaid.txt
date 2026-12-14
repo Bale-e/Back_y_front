@@ -1,0 +1,358 @@
+%%{init: {
+  'theme': 'base',
+  'themeVariables': {
+    'primaryColor': '#eff6ff',
+    'primaryTextColor': '#0f172a',
+    'primaryBorderColor': '#2563eb',
+    'lineColor': '#475569',
+    'secondaryColor': '#f0fdf4',
+    'tertiaryColor': '#fefce8',
+    'background': '#ffffff',
+    'mainBkg': '#ffffff',
+    'fontFamily': 'Segoe UI, Arial, sans-serif',
+    'fontSize': '12px'
+  }
+}}%%
+classDiagram
+    direction TB
+
+    %% ==========================================================
+    %% 1. MÓDULO API: INFRAESTRUCTURA DE ENTRADA (DRIVING ADAPTERS)
+    %% ==========================================================
+    namespace Modulo_API_DrivingAdapters {
+        class EdificiosController {
+            -IEdificioRepository edificioRepo
+            +listarEdificios(req, res) Promise
+            +obtenerPorId(req, res) Promise
+        }
+
+        class LocacionesController {
+            -ILocacionRepository locacionRepo
+            +buscarPorNombre(req, res) Promise
+            +listarPorPiso(req, res) Promise
+            +filtrarPorTipo(req, res) Promise
+        }
+
+        class NavegacionController {
+            -CalcularRutaUseCase calcularRutaUseCase
+            -GenerarVisualizacionRutaUseCase visualizacionUseCase
+            +calcularRuta(req, res) Promise
+            +obtenerNavigationPaths(req, res) Promise
+        }
+
+        class FirestoreAdminController {
+            -IEdificioRepository edificioRepo
+            -ILocacionRepository locacionRepo
+            +verificarToken(req, res) Promise
+            +crearEdificio(req, res) Promise
+            +actualizarEdificio(req, res) Promise
+            +eliminarEdificio(req, res) Promise
+        }
+
+        class AdminAuthMiddleware {
+            +string ADMIN_TOKEN
+            +requireAdmin(req, res, next) void
+            -timingSafeEqual(a: string, b: string) boolean
+        }
+
+        class ValidateEdificioMiddleware {
+            +Set CAMPOS_PERMITIDOS
+            +RegExp TEXTO_SEGURO
+            +validarEdificio(options: Object) Function
+            -textoValido(valor: string, max: number) boolean
+        }
+
+        class RateLimitsMiddleware {
+            +limiterLectura: 300 req/min
+            +limiterAdmin: 1200 req/15min
+            +limiterLogin: 20 req/15min
+        }
+
+        class ApiResponse {
+            +boolean success
+            +any data
+            +string message
+            +number statusCode
+            +success(data: any, msg: string)$ Object
+            +error(msg: string, code: number)$ Object
+        }
+    }
+
+    %% ==========================================================
+    %% 2. MÓDULO GESTIÓN DE ESPACIOS (VERTICAL SLICE ESPACIOS)
+    %% ==========================================================
+    namespace Modulo_Gestion_Espacios {
+        class ListarEdificiosUseCase {
+            -IEdificioRepository repo
+            +execute() Promise
+        }
+
+        class BuscarLocacionUseCase {
+            -ILocacionRepository repo
+            +execute(termino: string) Promise
+        }
+
+        class IEdificioRepository {
+            <<interface>>
+            +obtenerTodos() Promise
+            +obtenerPorId(id: string) Promise
+            +guardar(edificio: Edificio) Promise
+            +eliminar(id: string) Promise
+        }
+
+        class ILocacionRepository {
+            <<interface>>
+            +buscarPorNombre(nombre: string) Promise
+            +obtenerPorPiso(edificioId: string, piso: any) Promise
+            +obtenerPorTipo(tipo: string) Promise
+            +guardar(locacion: Locacion) Promise
+        }
+
+        class Edificio {
+            +string id
+            +string nombre
+            +string descripcion
+            +Piso[] pisos
+            +Point3D coordenadas
+        }
+
+        class Piso {
+            +any numero
+            +string label
+            +string modelFile
+            +string modelDir
+            +number elevation
+            +Locacion[] locaciones
+        }
+
+        class Locacion {
+            +string id
+            +string nombre
+            +string tipo
+            +any piso
+            +number cuerpo
+            +Point3D coordenadas
+            +string edificioId
+            +string edificioNombre
+            +string descripcion
+            +boolean disponible
+        }
+
+        class FirestoreEdificioRepository {
+            -FirebaseFirestore db
+            -MemoryCacheAdapter cache
+            +obtenerTodos() Promise
+            +obtenerPorId(id: string) Promise
+            +guardar(edificio: Edificio) Promise
+            +eliminar(id: string) Promise
+        }
+
+        class FirestoreLocacionRepository {
+            -FirebaseFirestore db
+            +buscarPorNombre(nombre: string) Promise
+            +obtenerPorPiso(edificioId: string, piso: any) Promise
+            +obtenerPorTipo(tipo: string) Promise
+        }
+    }
+
+    %% ==========================================================
+    %% 3. MÓDULO SISTEMA DE NAVEGACIÓN (VERTICAL SLICE RUTAS)
+    %% ==========================================================
+    namespace Modulo_Sistema_Navegacion {
+        class CalcularRutaUseCase {
+            -INavigationRepository navRepo
+            -ILocacionRepository locRepo
+            -AStarAlgorithm aStar
+            +execute(request: Object) Promise
+            -proyectarEnPasillo(coords: Point3D, graph: Graph) Node
+        }
+
+        class INavigationRepository {
+            <<interface>>
+            +obtenerPathsPorPiso(edificioId: string, piso: any) Promise
+            +obtenerTodosLosPaths() Promise
+        }
+
+        class AStarAlgorithm {
+            +findPath(graph: Graph, startId: string, goalId: string, opts: Object) Route
+            -heuristic(a: Point3D, b: Point3D) number
+        }
+
+        class Graph {
+            +Map nodes
+            +Map edges
+            +addNode(node: Node) void
+            +addEdge(edge: Edge) void
+            +getNeighbors(nodeId: string) Edge[]
+        }
+
+        class Node {
+            +string id
+            +string name
+            +Point3D point3d
+            +boolean accessible
+            +any floor
+            +any metadata
+        }
+
+        class Edge {
+            +string fromNodeId
+            +string toNodeId
+            +number weight
+            +boolean accessible
+        }
+
+        class Route {
+            +string startNodeId
+            +string endNodeId
+            +Node[] nodes
+            +number totalDistance
+            +getCoordinates() Point3D[]
+        }
+
+        class FirestoreNavigationRepository {
+            -FirebaseFirestore db
+            -MemoryCacheAdapter cache
+            +obtenerPathsPorPiso(edificioId: string, piso: any) Promise
+            +obtenerTodosLosPaths() Promise
+        }
+    }
+
+    %% ==========================================================
+    %% 4. MÓDULO VISUALIZACIÓN DEL MAPA (VERTICAL SLICE GEOMETRÍA)
+    %% ==========================================================
+    namespace Modulo_Visualizacion_Mapa {
+        class GenerarVisualizacionRutaUseCase {
+            -PolylineSmoother smoother
+            -ArrowDirectionCalculator arrowCalc
+            +execute(coords: Point3D[], metadata: Object) Object
+        }
+
+        class PolylineSmoother {
+            +smoothPoints(rawPoints: Point3D[], cornerOffset: number, segments: number) Point3D[]
+            -bezierInterpolate(p0: Point3D, p1: Point3D, p2: Point3D, t: number) Point3D
+        }
+
+        class ArrowDirectionCalculator {
+            +calculateSegmentArrow(fromPoint: Point3D, toPoint: Point3D) ArrowOrientation
+        }
+
+        class Waypoint {
+            +string id
+            +Point3D point3d
+            +any floor
+            +string type
+            +number order
+            +any metadata
+        }
+
+        class ArrowOrientation {
+            +Point3D position
+            +number angleDegrees
+            +Point3D vectorDirection
+            +number length
+        }
+    }
+
+    %% ==========================================================
+    %% 5. NÚCLEO TRANSVERSAL E INFRAESTRUCTURA (SHARED KERNEL)
+    %% ==========================================================
+    namespace Infraestructura_Compartida_Shared {
+        class MemoryCacheAdapter {
+            -Map store
+            -number DEFAULT_TTL_MS
+            +withCache(key: string, fn: Function, ttlMs: number) Promise
+            +get(key: string) any
+            +set(key: string, value: any, ttlMs: number) void
+            +has(key: string) boolean
+        }
+
+        class Point3D {
+            +number x
+            +number y
+            +number z
+            +distanceTo(other: Point3D) number
+            +toJSON() Object
+        }
+
+        class Vector2D {
+            +number x
+            +number y
+            +getMagnitude() number
+            +normalize() Vector2D
+        }
+
+        class Angle {
+            +number radians
+            +getDegrees() number
+            +fromDegrees(deg: number)$ Angle
+        }
+
+        class DomainError {
+            +string name
+            +string message
+            +number statusCode
+        }
+
+        class ValidationError {
+            +number statusCode = 400
+        }
+
+        class NotFoundError {
+            +number statusCode = 404
+        }
+    }
+
+    %% ==========================================================
+    %% RELACIONES INTER-MÓDULO E INVERSIÓN DE DEPENDENCIAS
+    %% ==========================================================
+    
+    %% Herencia de Errores
+    DomainError <|-- ValidationError
+    DomainError <|-- NotFoundError
+
+    %% Conexiones desde Modulo API hacia Casos de Uso y Repositorios
+    EdificiosController --> ListarEdificiosUseCase : invoca
+    LocacionesController --> BuscarLocacionUseCase : invoca
+    NavegacionController --> CalcularRutaUseCase : invoca
+    NavegacionController --> GenerarVisualizacionRutaUseCase : invoca
+
+    FirestoreAdminController ..> AdminAuthMiddleware : interceptado por
+    FirestoreAdminController ..> ValidateEdificioMiddleware : sanitizado con
+    FirestoreAdminController ..> RateLimitsMiddleware : limitado por
+    FirestoreAdminController --> IEdificioRepository : muta edificios
+    FirestoreAdminController --> ILocacionRepository : muta locaciones
+
+    %% Relaciones en Módulo Gestión de Espacios
+    ListarEdificiosUseCase --> IEdificioRepository : depende de
+    BuscarLocacionUseCase --> ILocacionRepository : depende de
+
+    FirestoreEdificioRepository ..|> IEdificioRepository : implementa
+    FirestoreLocacionRepository ..|> ILocacionRepository : implementa
+
+    Edificio *-- Piso : compone
+    Piso *-- Locacion : contiene
+    Edificio o-- Point3D : coordenada ancla
+    Locacion o-- Point3D : coordenada 3D
+
+    %% Relaciones en Módulo Navegación
+    CalcularRutaUseCase --> INavigationRepository : consulta
+    CalcularRutaUseCase --> ILocacionRepository : consulta
+    CalcularRutaUseCase --> AStarAlgorithm : ejecuta
+
+    FirestoreNavigationRepository ..|> INavigationRepository : implementa
+
+    Graph *-- Node : contiene
+    Graph *-- Edge : interconecta
+    Node o-- Point3D : posición
+    Route o-- Node : secuencia
+
+    %% Relaciones en Módulo Visualización
+    GenerarVisualizacionRutaUseCase --> PolylineSmoother : utiliza
+    GenerarVisualizacionRutaUseCase --> ArrowDirectionCalculator : utiliza
+    Waypoint o-- Point3D : posición
+    ArrowOrientation o-- Point3D : vector
+
+    %% Optimización con Caché RAM (Cross-Cutting)
+    FirestoreNavigationRepository --> MemoryCacheAdapter : withCache
+    FirestoreEdificioRepository --> MemoryCacheAdapter : withCache
