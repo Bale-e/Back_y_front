@@ -2023,20 +2023,80 @@ export class BabylonSceneService implements OnDestroy {
         return undefined;
       };
 
+      // Estado inicial y destino de cámara (calculado antes para sincronizar giros de acople 180°)
+      const camStartTarget = this.camera ? this.camera.target.clone() : BABYLON.Vector3.Zero();
+      const camStartRadius = this.camera ? this.camera.radius : 28;
+      const camStartAlpha  = this.camera ? this.camera.alpha : Math.PI / 4;
+      const camStartBeta   = this.camera ? this.camera.beta : Math.PI / 3;
+
+      const bldDef = this.buildingRegistry.getBuilding(buildingId);
+      const camEndTarget = BABYLON.Vector3.Zero();
+      const camEndRadius = isSede ? 210 : (bldDef?.cameraRadius ?? (buildingId === 'B' ? 36.4 : 28));
+      const camEndAlpha  = isSede ? -Math.PI / 2 : (bldDef?.cameraBaseAlpha ?? (Math.PI / 4));
+      const camEndBeta   = isSede ? 1.18 : Math.PI / 3;
+      const camDeltaAlpha = this.shortestAngleDelta(camStartAlpha, camEndAlpha);
+
       const effOut = isLateral ? (connectorOut ?? resolveConnectorFallback(prevBuilding, buildingId, prevFloor)) : undefined;
       const effIn  = isLateral ? (connectorIn  ?? resolveConnectorFallback(buildingId, prevBuilding, modelName)) : undefined;
 
-      // En A <-> B, las plantas forman una unión perpendicular en T al empalmar sus accesos
+      const rotateXZ = (x: number, z: number, yaw: number) => {
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        return { x: x * c + z * s, z: -x * s + z * c };
+      };
+
+      // Calcular el ángulo de acople (dockYaw) según la unión real en el campus o por menor solapamiento
       let dockYaw = 0;
       if (isLateral) {
+        const piSynced = camDeltaAlpha >= 0 ? Math.PI : -Math.PI;
         if (prevBuilding === 'A' && buildingId === 'B') {
           dockYaw = Math.PI / 2;
         } else if (prevBuilding === 'B' && buildingId === 'A') {
           dockYaw = -Math.PI / 2;
+        } else if (prevBuilding === 'C' && buildingId === 'D') {
+          dockYaw = Math.PI / 2;
+        } else if (prevBuilding === 'D' && buildingId === 'C') {
+          dockYaw = -Math.PI / 2;
+        } else if ((prevBuilding === 'C' && buildingId === 'E') || (prevBuilding === 'E' && buildingId === 'C')) {
+          dockYaw = piSynced;
+        } else if (effOut && effIn && outgoingRoot) {
+          const outB = outgoingRoot.getHierarchyBoundingVectors(true);
+          const inB  = incomingRoot.getHierarchyBoundingVectors(true);
+          const inCorners = [
+            { x: inB.min.x, z: inB.min.z },
+            { x: inB.max.x, z: inB.min.z },
+            { x: inB.max.x, z: inB.max.z },
+            { x: inB.min.x, z: inB.max.z }
+          ];
+          const candidates = [0, Math.PI / 2, -Math.PI / 2, piSynced];
+          let bestOverlap = Infinity;
+          for (const cand of candidates) {
+            const rotIn = rotateXZ(effIn.x, effIn.z, cand);
+            const dx = effOut.x - rotIn.x;
+            const dz = effOut.z - rotIn.z;
+            let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+            for (const pt of inCorners) {
+              const rp = rotateXZ(pt.x, pt.z, cand);
+              const wx = rp.x + dx;
+              const wz = rp.z + dz;
+              if (wx < minX) minX = wx;
+              if (wx > maxX) maxX = wx;
+              if (wz < minZ) minZ = wz;
+              if (wz > maxZ) maxZ = wz;
+            }
+            const ovX = Math.max(0, Math.min(outB.max.x, maxX) - Math.max(outB.min.x, minX));
+            const ovZ = Math.max(0, Math.min(outB.max.z, maxZ) - Math.max(outB.min.z, minZ));
+            const overlapArea = ovX * ovZ;
+            if (overlapArea + 0.5 < bestOverlap) {
+              bestOverlap = overlapArea;
+              dockYaw = cand;
+            }
+          }
         }
       }
 
-      const EXTRA_APPROACH = 22.0;
+      const isAB = (prevBuilding === 'A' && buildingId === 'B') || (prevBuilding === 'B' && buildingId === 'A');
+      const EXTRA_APPROACH = isAB ? 12.0 : 8.5;
       let dockX = 0;
       let dockZ = 0;
       let dirX = (direction === 'right' || direction === 'lateral-right') ? 1 : -1;
@@ -2044,18 +2104,120 @@ export class BabylonSceneService implements OnDestroy {
 
       if (isLateral) {
         if (effOut && effIn) {
-          const cosY = Math.cos(dockYaw);
-          const sinY = Math.sin(dockYaw);
-          const rotInX = effIn.x * cosY + effIn.z * sinY;
-          const rotInZ = -effIn.x * sinY + effIn.z * cosY;
+          const rotIn = rotateXZ(effIn.x, effIn.z, dockYaw);
 
-          dockX = effOut.x - rotInX;
-          dockZ = effOut.z - rotInZ;
+          // Alinear ambos edificios por sus coordenadas de acceso
+          dockX = effOut.x - rotIn.x;
+          dockZ = effOut.z - rotIn.z;
 
-          const dockDist = Math.hypot(dockX, dockZ);
-          if (dockDist > 0.5) {
-            dirX = dockX / dockDist;
-            dirZ = dockZ / dockDist;
+          if (isAB) {
+            const dockDist = Math.hypot(dockX, dockZ);
+            if (dockDist > 0.5) {
+              dirX = dockX / dockDist;
+              dirZ = dockZ / dockDist;
+            }
+          } else {
+            // En C<->D y C<->E, acercar en línea recta sobre el eje cardinal del acceso y evitar que los cuerpos se introduzcan entre sí
+            if (Math.abs(dockX) >= Math.abs(dockZ)) {
+              dirX = dockX >= 0 ? 1 : -1;
+              dirZ = 0;
+            } else {
+              dirX = 0;
+              dirZ = dockZ >= 0 ? 1 : -1;
+            }
+
+            if (outgoingRoot) {
+              // Medir colisión real sobre la banda de contacto (ignorando placas generales o alas lejanas)
+              const getTightWallBounds = (
+                rootNode: BABYLON.TransformNode,
+                yaw: number,
+                bandMin?: number,
+                bandMax?: number,
+                filterByZ = true
+              ) => {
+                const fullB = rootNode.getHierarchyBoundingVectors(true);
+                const totalW = fullB.max.x - fullB.min.x;
+                const totalD = fullB.max.z - fullB.min.z;
+                let rMinX = Infinity, rMaxX = -Infinity, rMinZ = Infinity, rMaxZ = -Infinity;
+                let matched = 0;
+
+                for (const m of rootNode.getChildMeshes(false)) {
+                  const mb = m.getHierarchyBoundingVectors(true);
+                  const mw = mb.max.x - mb.min.x;
+                  const md = mb.max.z - mb.min.z;
+                  if (mw < 0.01 && md < 0.01) continue;
+                  // Ignorar losas envolventes globales (ej. piso completo) y listones delgados < 0.25
+                  if (mw > totalW * 0.88 && md > totalD * 0.88) continue;
+                  if (mw < 0.25 || md < 0.25) continue;
+
+                  const corners = [
+                    { x: mb.min.x, z: mb.min.z },
+                    { x: mb.max.x, z: mb.min.z },
+                    { x: mb.max.x, z: mb.max.z },
+                    { x: mb.min.x, z: mb.max.z }
+                  ];
+                  let mMinX = Infinity, mMaxX = -Infinity, mMinZ = Infinity, mMaxZ = -Infinity;
+                  for (const pt of corners) {
+                    const rp = rotateXZ(pt.x, pt.z, yaw);
+                    if (rp.x < mMinX) mMinX = rp.x;
+                    if (rp.x > mMaxX) mMaxX = rp.x;
+                    if (rp.z < mMinZ) mMinZ = rp.z;
+                    if (rp.z > mMaxZ) mMaxZ = rp.z;
+                  }
+                  if (bandMin !== undefined && bandMax !== undefined) {
+                    const overlapsBand = filterByZ
+                      ? (mMaxZ >= bandMin - 0.15 && mMinZ <= bandMax + 0.15)
+                      : (mMaxX >= bandMin - 0.15 && mMinX <= bandMax + 0.15);
+                    if (!overlapsBand) continue;
+                  }
+                  if (mMinX < rMinX) rMinX = mMinX;
+                  if (mMaxX > rMaxX) rMaxX = mMaxX;
+                  if (mMinZ < rMinZ) rMinZ = mMinZ;
+                  if (mMaxZ > rMaxZ) rMaxZ = mMaxZ;
+                  matched++;
+                }
+
+                if (matched === 0) {
+                  const corners = [
+                    { x: fullB.min.x, z: fullB.min.z },
+                    { x: fullB.max.x, z: fullB.min.z },
+                    { x: fullB.max.x, z: fullB.max.z },
+                    { x: fullB.min.x, z: fullB.max.z }
+                  ];
+                  for (const pt of corners) {
+                    const rp = rotateXZ(pt.x, pt.z, yaw);
+                    if (rp.x < rMinX) rMinX = rp.x;
+                    if (rp.x > rMaxX) rMaxX = rp.x;
+                    if (rp.z < rMinZ) rMinZ = rp.z;
+                    if (rp.z > rMaxZ) rMaxZ = rp.z;
+                  }
+                }
+                return { minX: rMinX, maxX: rMaxX, minZ: rMinZ, maxZ: rMaxZ };
+              };
+
+              const outBase = getTightWallBounds(outgoingRoot, 0);
+              const inBand = dirX !== 0
+                ? getTightWallBounds(incomingRoot, dockYaw, outBase.minZ - dockZ, outBase.maxZ - dockZ, true)
+                : getTightWallBounds(incomingRoot, dockYaw, outBase.minX - dockX, outBase.maxX - dockX, false);
+              const curMinX = inBand.minX + dockX, curMaxX = inBand.maxX + dockX;
+              const curMinZ = inBand.minZ + dockZ, curMaxZ = inBand.maxZ + dockZ;
+              const outBand = dirX !== 0
+                ? getTightWallBounds(outgoingRoot, 0, curMinZ, curMaxZ, true)
+                : getTightWallBounds(outgoingRoot, 0, curMinX, curMaxX, false);
+
+              const ovX = Math.min(outBand.maxX, curMaxX) - Math.max(outBand.minX, curMinX);
+              const ovZ = Math.min(outBand.maxZ, curMaxZ) - Math.max(outBand.minZ, curMinZ);
+              if (ovX > 0.02 && ovZ > 0.02) {
+                const pushDist = dirX !== 0
+                  ? (dirX > 0 ? outBand.maxX - curMinX : curMaxX - outBand.minX)
+                  : (dirZ > 0 ? outBand.maxZ - curMinZ : curMaxZ - outBand.minZ);
+                if (pushDist > 0) {
+                  const clearance = pushDist + 0.12;
+                  dockX += dirX * clearance;
+                  dockZ += dirZ * clearance;
+                }
+              }
+            }
           }
         } else {
           const bldPrev = this.buildingRegistry.getBuilding(prevBuilding);
@@ -2113,26 +2275,16 @@ export class BabylonSceneService implements OnDestroy {
 
       incomingMeshes.forEach(m => { m.visibility = 0; });
 
-      // Estado inicial de cámara para interpolarla suavemente durante la transición
-      const camStartTarget = this.camera ? this.camera.target.clone() : BABYLON.Vector3.Zero();
-      const camStartRadius = this.camera ? this.camera.radius : 28;
-      const camStartAlpha  = this.camera ? this.camera.alpha : Math.PI / 4;
-      const camStartBeta   = this.camera ? this.camera.beta : Math.PI / 3;
-
-      const bldDef = this.buildingRegistry.getBuilding(buildingId);
-      const camEndTarget = BABYLON.Vector3.Zero();
-      const camEndRadius = isSede ? 210 : (bldDef?.cameraRadius ?? (buildingId === 'B' ? 36.4 : 28));
-      const camEndAlpha  = isSede ? -Math.PI / 2 : (bldDef?.cameraBaseAlpha ?? (Math.PI / 4));
-      const camEndBeta   = isSede ? 1.18 : Math.PI / 3;
-      const camDeltaAlpha = this.shortestAngleDelta(camStartAlpha, camEndAlpha);
       const junctionFocusTarget = (isLateral && effOut)
-        ? new BABYLON.Vector3(effOut.x * 0.55, 0, effOut.z * 0.55)
+        ? (isAB
+            ? new BABYLON.Vector3(effOut.x * 0.50, 0, effOut.z * 0.50)
+            : new BABYLON.Vector3(dockX * 0.38, 0, dockZ * 0.38))
         : BABYLON.Vector3.Zero();
-      const midDockRadiusBoost = isLateral ? 8.5 : 0;
+      const dockCamRadius = Math.max(camStartRadius, camEndRadius) + (isAB ? 12.0 : 26.0);
 
-      const DURATION_MS = isLateral ? 2350 : 2200;
-      const P1 = isLateral ? 0.36 : 0.40;
-      const P2 = isLateral ? 0.54 : 0.48;
+      const DURATION_MS = isLateral ? 2450 : 2200;
+      const P1 = isLateral ? 0.34 : 0.40;
+      const P2 = isLateral ? 0.52 : 0.48;
 
       const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
       const easeInOutQuad = (t: number): number =>
@@ -2157,7 +2309,9 @@ export class BabylonSceneService implements OnDestroy {
               carrierInYaw = dockYaw;
               carrierOutX  = 0;
               carrierOutZ  = 0;
-              incomingAlpha = Math.min(1, t * 2.1);
+              incomingAlpha = isAB
+                ? Math.min(1, t * 2.1)
+                : Math.max(0, Math.min(1, (raw - P1 * 0.14) / (P1 * 0.52)));
               outgoingAlpha = 1;
             } else if (raw <= P2) {
               // Momento de acople exacto acceso con acceso entre ambos edificios
@@ -2224,18 +2378,36 @@ export class BabylonSceneService implements OnDestroy {
           outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
           arrowMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
 
-          // Interpolar suavemente la cámara encuadrando el punto de unión en transiciones horizontales
+          // Etapa 1 (0..P2): cámara fija en vista origen con leve encuadre hacia la unión; Etapa 2 (P2..1): enfoca y centra el edificio entrante
           if (this.camera) {
-            const camT = easeInOutQuad(raw);
-            const dockBell = isLateral ? Math.sin(Math.PI * camT) : 0;
-            const baseTarget = BABYLON.Vector3.Lerp(camStartTarget, camEndTarget, camT);
-            this.camera.target = isLateral
-              ? BABYLON.Vector3.Lerp(baseTarget, junctionFocusTarget, dockBell * 0.85)
-              : baseTarget;
-            this.camera.radius = camStartRadius + (camEndRadius - camStartRadius) * camT + midDockRadiusBoost * dockBell;
-            this.camera.alpha  = camStartAlpha + camDeltaAlpha * camT;
-            this.camera.beta   = camStartBeta + (camEndBeta - camStartBeta) * camT;
-            this.baseRadius    = this.camera.radius;
+            if (isLateral) {
+              if (raw <= P1) {
+                const tApproach = easeOutCubic(raw / P1);
+                const tZoom = isAB ? tApproach : easeOutCubic(Math.min(1, raw / (P1 * 0.62)));
+                this.camera.target = BABYLON.Vector3.Lerp(camStartTarget, junctionFocusTarget, tZoom);
+                this.camera.radius = camStartRadius + (dockCamRadius - camStartRadius) * tZoom;
+                this.camera.alpha  = camStartAlpha;
+                this.camera.beta   = camStartBeta;
+              } else if (raw <= P2) {
+                this.camera.target = junctionFocusTarget.clone();
+                this.camera.radius = dockCamRadius;
+                this.camera.alpha  = camStartAlpha;
+                this.camera.beta   = camStartBeta;
+              } else {
+                const tFocus = easeInOutQuad((raw - P2) / (1 - P2));
+                this.camera.target = BABYLON.Vector3.Lerp(junctionFocusTarget, camEndTarget, tFocus);
+                this.camera.radius = dockCamRadius + (camEndRadius - dockCamRadius) * tFocus;
+                this.camera.alpha  = camStartAlpha + camDeltaAlpha * tFocus;
+                this.camera.beta   = camStartBeta + (camEndBeta - camStartBeta) * tFocus;
+              }
+            } else {
+              const camT = easeInOutQuad(raw);
+              this.camera.target = BABYLON.Vector3.Lerp(camStartTarget, camEndTarget, camT);
+              this.camera.radius = camStartRadius + (camEndRadius - camStartRadius) * camT;
+              this.camera.alpha  = camStartAlpha + camDeltaAlpha * camT;
+              this.camera.beta   = camStartBeta + (camEndBeta - camStartBeta) * camT;
+            }
+            this.baseRadius = this.camera.radius;
           }
         });
 

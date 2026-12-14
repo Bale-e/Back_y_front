@@ -785,9 +785,10 @@ export class MapNavigationService {
           : Object.entries(accesos);
 
         for (const [key, val] of entries) {
-          const kLower = key.toLowerCase();
+          const kClean = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
           const targetKey = targetBuilding.toLowerCase();
-          if (kLower.includes('conector') && (kLower.includes(targetKey) || kLower.includes(`edificio${targetKey}`))) {
+          const matchesTarget = new RegExp(`conector(?:edificio|hacia|a)?${targetKey}(?:$|piso|\\d)`).test(kClean);
+          if (matchesTarget) {
             const pt = (val as any).Coordenadas3D || (val as any)['Coordenadas 3D'] || (val as any).Coordenadas || (val as any).coordenadas || val;
             if (pt && typeof pt === 'object') {
               const x = pt.x ?? pt.X ?? pt.CoordX;
@@ -910,6 +911,12 @@ export class MapNavigationService {
         if (src === 'D' && tgt === 'C') {
           return 'left';
         }
+        if (src === 'C' && tgt === 'E') {
+          return 'left';
+        }
+        if (src === 'E' && tgt === 'C') {
+          return 'right';
+        }
         if (src === 'D' && tgt === 'E') {
           return 'right';
         }
@@ -926,6 +933,8 @@ export class MapNavigationService {
     if (src === 'B' && tgt === 'A') return 'left';
     if (src === 'C' && tgt === 'D') return 'right';
     if (src === 'D' && tgt === 'C') return 'left';
+    if (src === 'C' && tgt === 'E') return 'left';
+    if (src === 'E' && tgt === 'C') return 'right';
     if (src === 'D' && tgt === 'E') return 'right';
     if (src === 'E' && tgt === 'D') return 'left';
 
