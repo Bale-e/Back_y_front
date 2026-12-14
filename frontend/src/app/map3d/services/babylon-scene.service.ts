@@ -1986,7 +1986,7 @@ export class BabylonSceneService implements OnDestroy {
         return;
       }
 
-      // ── Preparar animación: Unión por Punto de Conexión o Elevador Vertical ──
+      // ── Preparar animación: Unión por Accesos (Horizontal) o Elevador Vertical ──
       const isLateral = direction === 'left' || direction === 'right' || direction === 'lateral-right' || direction === 'lateral-left';
 
       const OFFSET_Y = 26;
@@ -1999,57 +1999,105 @@ export class BabylonSceneService implements OnDestroy {
       const incomingBaseZ = incomingRoot.position.z;
       const outgoingBaseZ = outgoingRoot ? outgoingRoot.position.z : 0;
 
-      // Dirección física entre los edificios basada en el registro del campus
-      let dirX = 1;
-      let dirZ = 0;
+      // Resolver conectores efectivos (propios o fallback geométrico) para unir edificios por sus accesos
+      const resolveConnectorFallback = (fromBld: BuildingId, toBld: BuildingId, floorRef: string) => {
+        const pNum = (floorRef || '').replace(/\D/g, '') || '1';
+        if (fromBld === 'A' && toBld === 'B') {
+          return {
+            x: pNum === '3' ? 11.55 : pNum === '2' ? 11.60 : 11.65,
+            y: pNum === '3' ? 0.86 : pNum === '2' ? 0.41 : 0.05,
+            z: pNum === '3' ? -0.11 : pNum === '2' ? 0.51 : 0.64
+          };
+        }
+        if (fromBld === 'B' && toBld === 'A') {
+          return {
+            x: pNum === '3' ? -0.10 : pNum === '2' ? -3.50 : -5.20,
+            y: pNum === '3' ? 0.86 : pNum === '2' ? 0.41 : 0.05,
+            z: pNum === '3' ? -8.70 : pNum === '2' ? -2.70 : -1.90
+          };
+        }
+        if (fromBld === 'C' && toBld === 'D') return { x: -2.40, y: 0.05, z: -2.20 };
+        if (fromBld === 'D' && toBld === 'C') return { x: -0.05, y: 0.05, z: 11.10 };
+        if (fromBld === 'C' && toBld === 'E') return { x: -3.16034, y: 0.14691, z: 1.64631 };
+        if (fromBld === 'E' && toBld === 'C') return { x: -10.25782, y: 0.28873, z: 0.55078 };
+        return undefined;
+      };
 
+      const effOut = isLateral ? (connectorOut ?? resolveConnectorFallback(prevBuilding, buildingId, prevFloor)) : undefined;
+      const effIn  = isLateral ? (connectorIn  ?? resolveConnectorFallback(buildingId, prevBuilding, modelName)) : undefined;
+
+      // En A <-> B, las plantas forman una unión perpendicular en T al empalmar sus accesos
+      let dockYaw = 0;
       if (isLateral) {
-        const bldPrev = this.buildingRegistry.getBuilding(prevBuilding);
-        const bldNext = this.buildingRegistry.getBuilding(buildingId);
-
-        if (bldPrev && bldNext && prevBuilding !== buildingId) {
-          const rawDx = bldNext.center.x - bldPrev.center.x;
-          const rawDz = bldNext.center.z - bldPrev.center.z;
-          const rawDist = Math.hypot(rawDx, rawDz);
-          if (rawDist > 1.0) {
-            dirX = rawDx / rawDist;
-            dirZ = rawDz / rawDist;
-          }
-        } else if (connectorOut && connectorIn) {
-          const rawDx = connectorOut.x - connectorIn.x;
-          const rawDz = connectorOut.z - connectorIn.z;
-          const rawDist = Math.hypot(rawDx, rawDz);
-          if (rawDist > 0.1) {
-            dirX = rawDx / rawDist;
-            dirZ = rawDz / rawDist;
-          }
-        } else {
-          const sign = (direction === 'right' || direction === 'lateral-right') ? 1 : -1;
-          dirX = sign;
-          dirZ = 0;
+        if (prevBuilding === 'A' && buildingId === 'B') {
+          dockYaw = Math.PI / 2;
+        } else if (prevBuilding === 'B' && buildingId === 'A') {
+          dockYaw = -Math.PI / 2;
         }
       }
 
-      const TARGET_SEPARATION = 36.0;
-      const EXTRA_APPROACH    = 24.0;
+      const EXTRA_APPROACH = 22.0;
+      let dockX = 0;
+      let dockZ = 0;
+      let dirX = (direction === 'right' || direction === 'lateral-right') ? 1 : -1;
+      let dirZ = 0;
 
-      const dockX = incomingBaseX + dirX * TARGET_SEPARATION;
-      const dockZ = incomingBaseZ + dirZ * TARGET_SEPARATION;
+      if (isLateral) {
+        if (effOut && effIn) {
+          const cosY = Math.cos(dockYaw);
+          const sinY = Math.sin(dockYaw);
+          const rotInX = effIn.x * cosY + effIn.z * sinY;
+          const rotInZ = -effIn.x * sinY + effIn.z * cosY;
+
+          dockX = effOut.x - rotInX;
+          dockZ = effOut.z - rotInZ;
+
+          const dockDist = Math.hypot(dockX, dockZ);
+          if (dockDist > 0.5) {
+            dirX = dockX / dockDist;
+            dirZ = dockZ / dockDist;
+          }
+        } else {
+          const bldPrev = this.buildingRegistry.getBuilding(prevBuilding);
+          const bldNext = this.buildingRegistry.getBuilding(buildingId);
+          if (bldPrev && bldNext && prevBuilding !== buildingId) {
+            const rawDx = bldNext.center.x - bldPrev.center.x;
+            const rawDz = bldNext.center.z - bldPrev.center.z;
+            const rawDist = Math.hypot(rawDx, rawDz);
+            if (rawDist > 1.0) {
+              dirX = rawDx / rawDist;
+              dirZ = rawDz / rawDist;
+            }
+          }
+          dockX = dirX * 32.0;
+          dockZ = dirZ * 32.0;
+        }
+      }
 
       const startX = dockX + dirX * EXTRA_APPROACH;
       const startZ = dockZ + dirZ * EXTRA_APPROACH;
+      const exitX  = -dockX - dirX * EXTRA_APPROACH;
+      const exitZ  = -dockZ - dirZ * EXTRA_APPROACH;
 
-      const exitX = outgoingBaseX - dirX * (TARGET_SEPARATION + EXTRA_APPROACH);
-      const exitZ = outgoingBaseZ - dirZ * (TARGET_SEPARATION + EXTRA_APPROACH);
+      // Carriers en el mundo para desplazar y pivotar sin alterar la rotación/centrado interno de cada .obj
+      const incomingCarrier = new BABYLON.TransformNode('incomingTransitionCarrier', this.scene);
+      incomingRoot.parent = incomingCarrier;
+
+      let outgoingCarrier: BABYLON.TransformNode | null = null;
+      const arrowMeshes = this.guideArrowMeshes.slice();
+      if (outgoingRoot) {
+        outgoingCarrier = new BABYLON.TransformNode('outgoingTransitionCarrier', this.scene);
+        outgoingRoot.parent = outgoingCarrier;
+        arrowMeshes.forEach(m => { if (!m.isDisposed()) m.parent = outgoingCarrier; });
+      }
 
       let incomingStartY = incomingBaseY;
       let meetY = incomingBaseY;
       let outgoingExitY = outgoingBaseY;
 
       if (isLateral) {
-        incomingRoot.position.x = startX;
-        incomingRoot.position.z = startZ;
-        incomingRoot.position.y = incomingBaseY;
+        incomingCarrier.position.set(startX, 0, startZ);
+        incomingCarrier.rotation.y = dockYaw;
       } else {
         incomingStartY = direction === 'up' ? incomingBaseY + OFFSET_Y : incomingBaseY - OFFSET_Y;
         meetY          = direction === 'up' ? outgoingBaseY + GAP_Y   : outgoingBaseY - GAP_Y;
@@ -2062,7 +2110,6 @@ export class BabylonSceneService implements OnDestroy {
 
       const incomingMeshes = incomingRoot.getChildMeshes(false);
       const outgoingMeshes = outgoingRoot ? outgoingRoot.getChildMeshes(false) : [];
-      const arrowMeshes    = this.guideArrowMeshes.slice();
 
       incomingMeshes.forEach(m => { m.visibility = 0; });
 
@@ -2078,144 +2125,149 @@ export class BabylonSceneService implements OnDestroy {
       const camEndAlpha  = isSede ? -Math.PI / 2 : (bldDef?.cameraBaseAlpha ?? (Math.PI / 4));
       const camEndBeta   = isSede ? 1.18 : Math.PI / 3;
       const camDeltaAlpha = this.shortestAngleDelta(camStartAlpha, camEndAlpha);
+      const junctionFocusTarget = (isLateral && effOut)
+        ? new BABYLON.Vector3(effOut.x * 0.55, 0, effOut.z * 0.55)
+        : BABYLON.Vector3.Zero();
+      const midDockRadiusBoost = isLateral ? 8.5 : 0;
 
-      const DURATION_MS = 2200;
-      const P1 = 0.40;
-      const P2 = 0.48;
+      const DURATION_MS = isLateral ? 2350 : 2200;
+      const P1 = isLateral ? 0.36 : 0.40;
+      const P2 = isLateral ? 0.54 : 0.48;
 
       const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
       const easeInOutQuad = (t: number): number =>
         t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
-      const completed = await this.runSceneAnimation(animId, DURATION_MS, (raw) => {
-        let incomingX: number;
-        let incomingZ: number;
-        let outgoingX: number;
-        let outgoingZ: number;
-        let incomingY: number;
-        let outgoingY: number;
-        let incomingAlpha: number;
-        let outgoingAlpha: number;
+      try {
+        const completed = await this.runSceneAnimation(animId, DURATION_MS, (raw) => {
+          let incomingAlpha: number;
+          let outgoingAlpha: number;
 
-        if (isLateral) {
-          if (raw <= P1) {
-            const t = easeOutCubic(raw / P1);
-            incomingX     = startX + (dockX - startX) * t;
-            incomingZ     = startZ + (dockZ - startZ) * t;
-            incomingY     = incomingBaseY;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY;
-            incomingAlpha = Math.min(1, t * 2.2);
-            outgoingAlpha = 1;
-          } else if (raw <= P2) {
-            incomingX     = dockX;
-            incomingZ     = dockZ;
-            incomingY     = incomingBaseY;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY;
-            incomingAlpha = 1;
-            outgoingAlpha = 1;
+          if (isLateral) {
+            let carrierInX: number;
+            let carrierInZ: number;
+            let carrierInYaw: number;
+            let carrierOutX: number;
+            let carrierOutZ: number;
+
+            if (raw <= P1) {
+              const t = easeOutCubic(raw / P1);
+              carrierInX   = startX + (dockX - startX) * t;
+              carrierInZ   = startZ + (dockZ - startZ) * t;
+              carrierInYaw = dockYaw;
+              carrierOutX  = 0;
+              carrierOutZ  = 0;
+              incomingAlpha = Math.min(1, t * 2.1);
+              outgoingAlpha = 1;
+            } else if (raw <= P2) {
+              // Momento de acople exacto acceso con acceso entre ambos edificios
+              carrierInX    = dockX;
+              carrierInZ    = dockZ;
+              carrierInYaw  = dockYaw;
+              carrierOutX   = 0;
+              carrierOutZ   = 0;
+              incomingAlpha = 1;
+              outgoingAlpha = 1;
+            } else {
+              const localProgress = (raw - P2) / (1 - P2);
+              const tDisplace     = easeInOutQuad(localProgress);
+
+              carrierInX    = dockX * (1 - tDisplace);
+              carrierInZ    = dockZ * (1 - tDisplace);
+              carrierInYaw  = dockYaw * (1 - tDisplace);
+              carrierOutX   = exitX * tDisplace;
+              carrierOutZ   = exitZ * tDisplace;
+              incomingAlpha = 1;
+              outgoingAlpha = Math.max(0, 1 - localProgress * 1.35);
+            }
+
+            if (!incomingCarrier.isDisposed()) {
+              incomingCarrier.position.set(carrierInX, 0, carrierInZ);
+              incomingCarrier.rotation.y = carrierInYaw;
+            }
+            if (outgoingCarrier && !outgoingCarrier.isDisposed()) {
+              outgoingCarrier.position.set(carrierOutX, 0, carrierOutZ);
+            }
           } else {
-            const localProgress = (raw - P2) / (1 - P2);
-            const tDisplace     = easeInOutQuad(localProgress);
+            let incomingY: number;
+            let outgoingY: number;
 
-            incomingX     = dockX + (incomingBaseX - dockX) * tDisplace;
-            incomingZ     = dockZ + (incomingBaseZ - dockZ) * tDisplace;
-            incomingY     = incomingBaseY;
+            if (raw <= P1) {
+              const t = easeOutCubic(raw / P1);
+              incomingY     = incomingStartY + (meetY - incomingStartY) * t;
+              outgoingY     = outgoingBaseY;
+              incomingAlpha = Math.min(1, t * 1.25);
+              outgoingAlpha = 1;
+            } else if (raw <= P2) {
+              incomingY     = meetY;
+              outgoingY     = outgoingBaseY;
+              incomingAlpha = 1;
+              outgoingAlpha = 1;
+            } else {
+              const localProgress = (raw - P2) / (1 - P2);
+              const tExit         = easeInOutQuad(localProgress);
+              incomingY     = meetY + (incomingBaseY - meetY) * localProgress;
+              outgoingY     = outgoingBaseY + (outgoingExitY - outgoingBaseY) * tExit;
+              incomingAlpha = 1;
+              outgoingAlpha = Math.max(0, 1 - localProgress);
+            }
 
-            outgoingX     = outgoingBaseX + (exitX - outgoingBaseX) * tDisplace;
-            outgoingZ     = outgoingBaseZ + (exitZ - outgoingBaseZ) * tDisplace;
-            outgoingY     = outgoingBaseY;
-
-            incomingAlpha = 1;
-            outgoingAlpha = Math.max(0, 1 - localProgress * 1.35);
+            if (incomingRoot && !incomingRoot.isDisposed()) {
+              incomingRoot.position.set(incomingBaseX, incomingY, incomingBaseZ);
+            }
+            if (outgoingRoot && !outgoingRoot.isDisposed()) {
+              outgoingRoot.position.set(outgoingBaseX, outgoingY, outgoingBaseZ);
+            }
           }
-        } else {
-          if (raw <= P1) {
-            const t = easeOutCubic(raw / P1);
-            incomingX     = incomingBaseX;
-            incomingZ     = incomingBaseZ;
-            incomingY     = incomingStartY + (meetY - incomingStartY) * t;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY;
-            incomingAlpha = Math.min(1, t * 1.25);
-            outgoingAlpha = 1;
-          } else if (raw <= P2) {
-            incomingX     = incomingBaseX;
-            incomingZ     = incomingBaseZ;
-            incomingY     = meetY;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY;
-            incomingAlpha = 1;
-            outgoingAlpha = 1;
-          } else {
-            const localProgress = (raw - P2) / (1 - P2);
-            const tExit         = easeInOutQuad(localProgress);
 
-            incomingX     = incomingBaseX;
-            incomingZ     = incomingBaseZ;
-            incomingY     = meetY + (incomingBaseY - meetY) * localProgress;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY + (outgoingExitY - outgoingBaseY) * tExit;
-            incomingAlpha = 1;
-            outgoingAlpha = Math.max(0, 1 - localProgress);
+          incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = incomingAlpha; });
+          outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
+          arrowMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
+
+          // Interpolar suavemente la cámara encuadrando el punto de unión en transiciones horizontales
+          if (this.camera) {
+            const camT = easeInOutQuad(raw);
+            const dockBell = isLateral ? Math.sin(Math.PI * camT) : 0;
+            const baseTarget = BABYLON.Vector3.Lerp(camStartTarget, camEndTarget, camT);
+            this.camera.target = isLateral
+              ? BABYLON.Vector3.Lerp(baseTarget, junctionFocusTarget, dockBell * 0.85)
+              : baseTarget;
+            this.camera.radius = camStartRadius + (camEndRadius - camStartRadius) * camT + midDockRadiusBoost * dockBell;
+            this.camera.alpha  = camStartAlpha + camDeltaAlpha * camT;
+            this.camera.beta   = camStartBeta + (camEndBeta - camStartBeta) * camT;
+            this.baseRadius    = this.camera.radius;
           }
-        }
+        });
 
         if (incomingRoot && !incomingRoot.isDisposed()) {
-          incomingRoot.position.x = incomingX;
-          incomingRoot.position.y = incomingY;
-          incomingRoot.position.z = incomingZ;
+          incomingRoot.parent = null;
+          incomingRoot.position.set(incomingBaseX, incomingBaseY, incomingBaseZ);
+          incomingRoot.getChildMeshes(false).forEach(m => { m.visibility = 1; });
         }
-        if (outgoingRoot && !outgoingRoot.isDisposed()) {
-          outgoingRoot.position.x = outgoingX;
-          outgoingRoot.position.y = outgoingY;
-          outgoingRoot.position.z = outgoingZ;
+        this.clearGuideArrows();
+        outgoingRoot?.dispose(false, true);
+
+        if (completed && this.camera) {
+          this.camera.setTarget(camEndTarget);
+          this.camera.radius = camEndRadius;
+          this.camera.alpha  = this.normalizeAngle(camEndAlpha);
+          this.camera.beta   = camEndBeta;
+          this.baseRadius    = camEndRadius;
+          if (isSede) {
+            this.zoomTime = 0;
+          }
         }
 
-        incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = incomingAlpha; });
-        outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
-        arrowMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
-
-        // Interpolar suavemente la cámara a lo largo de la transición sin saltos al final
-        if (this.camera) {
-          const camT = easeInOutQuad(raw);
-          this.camera.target = BABYLON.Vector3.Lerp(camStartTarget, camEndTarget, camT);
-          this.camera.radius = camStartRadius + (camEndRadius - camStartRadius) * camT;
-          this.camera.alpha  = camStartAlpha + camDeltaAlpha * camT;
-          this.camera.beta   = camStartBeta + (camEndBeta - camStartBeta) * camT;
-          this.baseRadius    = this.camera.radius;
+        this.clearAccessPortals();
+        if (!isSede && this.activeTransitionId === transitionId) {
+          this.renderAccessPortals(buildingId, modelName);
         }
-      });
-
-      if (incomingRoot && !incomingRoot.isDisposed()) {
-        incomingRoot.position.x = incomingBaseX;
-        incomingRoot.position.y = incomingBaseY;
-        incomingRoot.position.z = incomingBaseZ;
-        incomingRoot.getChildMeshes(false).forEach(m => { m.visibility = 1; });
-      }
-      this.clearGuideArrows();
-      outgoingRoot?.dispose(false, true);
-
-      if (completed && this.camera) {
-        this.camera.setTarget(camEndTarget);
-        this.camera.radius = camEndRadius;
-        this.camera.alpha  = this.normalizeAngle(camEndAlpha);
-        this.camera.beta   = camEndBeta;
-        this.baseRadius    = camEndRadius;
-        if (isSede) {
-          this.zoomTime = 0;
+      } finally {
+        if (incomingRoot && !incomingRoot.isDisposed() && incomingRoot.parent === incomingCarrier) {
+          incomingRoot.parent = null;
         }
-      }
-
-      this.clearAccessPortals();
-      if (!isSede && this.activeTransitionId === transitionId) {
-        this.renderAccessPortals(buildingId, modelName);
+        if (!incomingCarrier.isDisposed()) incomingCarrier.dispose(true, false);
+        if (outgoingCarrier && !outgoingCarrier.isDisposed()) outgoingCarrier.dispose(true, false);
       }
     } finally {
       if (this.activeTransitionId === transitionId) {
