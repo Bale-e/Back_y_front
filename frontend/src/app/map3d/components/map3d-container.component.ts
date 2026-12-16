@@ -974,8 +974,11 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
             isSedeRoute: true
           });
 
+          const entryBld = result.sedeEntryBuilding || targetBld;
+          const viaOtherBuilding = entryBld !== targetBld;
+
           // Pausar en el acceso del edificio esperando confirmación manual →
-          await this.waitForFloorTransition(`Entrar al Edificio ${targetBld} →`);
+          await this.waitForFloorTransition(`Entrar al Edificio ${entryBld} →`);
 
           if (this.stepperSteps.length > 1) {
             this.stepperSteps[0].done = true;
@@ -983,23 +986,109 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
             this.stepperSteps[1].active = true;
           }
 
-          // Transición 3D desde Sede hacia Piso 1 del edificio destino
-          this.destinationCoordinatesText = `Entrando al Edificio ${targetBld} por ${accessLabel}...`;
+          // Transición 3D desde Sede hacia Piso 1 del edificio de entrada
+          this.destinationCoordinatesText = `Entrando al Edificio ${entryBld} por ${accessLabel}...`;
           this.cd.detectChanges();
 
-          const entryFloorModel = this.resolveFloorModel(targetBld, 'Piso 1');
-          this.currentBuilding = targetBld;
+          const entryFloorModel = this.resolveFloorModel(entryBld, 'Piso 1');
+          this.currentBuilding = entryBld;
           this.currentFloor = entryFloorModel;
           this.currentFloorModel = entryFloorModel;
           this._lastLoadedFloor = entryFloorModel;
-          this._lastLoadedBuilding = targetBld;
-          this.mapNavService.setBuilding(targetBld);
+          this._lastLoadedBuilding = entryBld;
+          this.mapNavService.setBuilding(entryBld);
           this.mapNavService.setFloor(entryFloorModel);
           this.cd.detectChanges();
 
-          await this.babylonSceneService.loadModelWithTransition(entryFloorModel, targetBld, 'up');
+          await this.babylonSceneService.loadModelWithTransition(entryFloorModel, entryBld, 'up');
 
-          if (result.needsFloorChangeInTarget && result.leg3Points) {
+          if (viaOtherBuilding && result.leg3Points) {
+            // Tramo 2: Cruzar desde el edificio de entrada (ej. B) hacia el edificio destino (ej. A)
+            this.destinationCoordinatesText = `Paso 2: Dirígete al conector hacia el Edificio ${targetBld}...`;
+            const cbEntry = this.buildNavSteps(
+              result.leg2Points,
+              destinationName,
+              `Paso 2: Edif. ${entryBld} → Edif. ${targetBld}`
+            );
+            this.cd.detectChanges();
+            await this.babylonSceneService.drawAnimatedRoute(result.leg2Points, true, cbEntry, true);
+
+            await this.waitForFloorTransition(`Ir al Edificio ${targetBld} →`);
+
+            const targetPiso1Model = this.resolveFloorModel(targetBld, 'Piso 1');
+            this.currentBuilding = targetBld;
+            this.currentFloor = targetPiso1Model;
+            this.currentFloorModel = targetPiso1Model;
+            this._lastLoadedFloor = targetPiso1Model;
+            this._lastLoadedBuilding = targetBld;
+            this.mapNavService.setBuilding(targetBld);
+            this.mapNavService.setFloor(targetPiso1Model);
+            this.cd.detectChanges();
+
+            await this.babylonSceneService.loadModelWithTransition(
+              targetPiso1Model,
+              targetBld,
+              result.lateralDirection || 'right'
+            );
+
+            if (result.needsFloorChangeInTarget && result.leg4Points) {
+              this.destinationCoordinatesText = `Dirígete a la ${result.stairNameInTarget || 'escalera'}...`;
+              const cbStair = this.buildNavSteps(
+                result.leg3Points,
+                destinationName,
+                `Edif. ${targetBld}: Escalera hacia ${targetFloor}`
+              );
+              this.cd.detectChanges();
+              await this.babylonSceneService.drawAnimatedRoute(result.leg3Points, true, cbStair, true);
+
+              const vertAction = result.verticalDirection === 'up' ? 'Subir' : 'Bajar';
+              await this.waitForFloorTransition(`${vertAction} a ${targetFloor} →`);
+
+              if (this.stepperSteps.length > 2) {
+                this.stepperSteps[1].done = true;
+                this.stepperSteps[1].active = false;
+                this.stepperSteps[2].active = true;
+              }
+
+              const finalFloorModel = this.resolveFloorModel(targetBld, targetFloor);
+              this.currentFloor = finalFloorModel;
+              this.currentFloorModel = finalFloorModel;
+              this._lastLoadedFloor = finalFloorModel;
+              this._lastLoadedBuilding = targetBld;
+              this.mapNavService.setFloor(finalFloorModel);
+              this.cd.detectChanges();
+
+              await this.babylonSceneService.loadModelWithTransition(
+                finalFloorModel,
+                targetBld,
+                result.verticalDirection || 'up'
+              );
+
+              this.destinationCoordinatesText = `Continúa hacia ${destinationName}`;
+              const cbFinal = this.buildNavSteps(
+                result.leg4Points,
+                destinationName,
+                `Paso final: en ${targetFloor}`
+              );
+              this.cd.detectChanges();
+              this.babylonSceneService.setDestinationMarker(result.coord);
+              await this.babylonSceneService.drawAnimatedRoute(result.leg4Points, true, cbFinal);
+              this.stepperSteps.forEach(s => { s.done = true; s.active = false; });
+              this.destinationCoordinatesText = result.statusText;
+            } else {
+              this.destinationCoordinatesText = `Continúa hacia ${destinationName}`;
+              const cbFinal = this.buildNavSteps(
+                result.leg3Points,
+                destinationName,
+                `Edif. ${targetBld} (Piso 1)`
+              );
+              this.cd.detectChanges();
+              this.babylonSceneService.setDestinationMarker(result.coord);
+              await this.babylonSceneService.drawAnimatedRoute(result.leg3Points, true, cbFinal, true);
+              this.stepperSteps.forEach(s => { s.done = true; s.active = false; });
+              this.destinationCoordinatesText = result.statusText;
+            }
+          } else if (result.needsFloorChangeInTarget && result.leg3Points) {
             // Tramo 2: Desde el acceso de entrada en Piso 1 hacia la escalera
             this.destinationCoordinatesText = `Paso 2: Dirígete a la ${result.stairNameInTarget || 'escalera'}...`;
             const cb2 = this.buildNavSteps(

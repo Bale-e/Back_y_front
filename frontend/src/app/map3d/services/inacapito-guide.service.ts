@@ -299,7 +299,7 @@ export class InacapitoGuideService {
 
     if (!this.activeRootNode) return;
 
-    if (isLast) {
+    if (isLast && totalSegments > 1) {
       // Último paso: Inacapito se ubica en el destino y descansa de pie
       this.stopCurrentWalk();
       this.activeRootNode.position.copyFrom(to);

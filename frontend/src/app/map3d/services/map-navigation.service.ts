@@ -659,10 +659,29 @@ export class MapNavigationService {
         rawLeg1.push(entrance, eastApproach, eastJunction, eastLanding);
       }
     } else if (edificio === 'B') {
-      const entranceB = new BABYLON.Vector3(-0.50, currentY, -0.78);
-      const thresholdB = new BABYLON.Vector3(-0.50, currentY, -3.15);
-      const landingB   = new BABYLON.Vector3(-0.49, currentY, -11.40);
-      rawLeg1.push(entranceB, thresholdB, landingB);
+      const fromFloorNum = this.clavePiso(currentPiso) ?? 1;
+      if (fromFloorNum === 1) {
+        rawLeg1.push(
+          new BABYLON.Vector3(9.75, currentY, -1.33),
+          new BABYLON.Vector3(7.91, currentY, -1.50),
+          new BABYLON.Vector3(6.60, currentY, -1.54),
+          new BABYLON.Vector3(4.41, currentY, -1.64),
+          new BABYLON.Vector3(3.83, currentY, -2.60)
+        );
+      } else if (fromFloorNum === 2) {
+        rawLeg1.push(
+          new BABYLON.Vector3(-3.50, currentY, -1.90),
+          new BABYLON.Vector3(3.18, currentY, -1.90),
+          new BABYLON.Vector3(3.18, currentY, -2.85),
+          new BABYLON.Vector3(3.25, currentY, -3.18),
+          new BABYLON.Vector3(4.08, currentY, -3.15)
+        );
+      } else {
+        const entranceB = new BABYLON.Vector3(-0.50, currentY, -0.78);
+        const thresholdB = new BABYLON.Vector3(-0.50, currentY, -3.15);
+        const landingB   = new BABYLON.Vector3(-0.49, currentY, -11.40);
+        rawLeg1.push(entranceB, thresholdB, landingB);
+      }
     } else if (edificio === 'C') {
       const entranceC = new BABYLON.Vector3(4.60, currentY, 10.00);
       const approachC = new BABYLON.Vector3(1.30, currentY, 9.90);
@@ -720,15 +739,32 @@ export class MapNavigationService {
         rawLeg2.push(pLanding, pThreshold, pFacing, pCorridor, pDest);
       }
     } else if (edificio === 'B') {
-      // Edificio B: el pasillo principal corre a lo largo del eje Z en X = -0.50
-      const pLanding   = new BABYLON.Vector3(-0.49, targetY, -11.40);
-      const pThreshold = new BABYLON.Vector3(-0.50, targetY, -3.15);
-      // Avanzar por el pasillo central en Z hasta la altura de la sala:
-      const pCorridor  = new BABYLON.Vector3(-0.50, targetY, destCoord.z);
-      // Girar 90° hacia la sala en X:
-      const pDest      = new BABYLON.Vector3(destCoord.x, targetY, destCoord.z);
-
-      rawLeg2.push(pLanding, pThreshold, pCorridor, pDest);
+      const toFloorNum = this.clavePiso(targetPiso) ?? 2;
+      if (toFloorNum === 1) {
+        rawLeg2.push(
+          new BABYLON.Vector3(3.90, targetY, -2.60),
+          new BABYLON.Vector3(3.90, targetY, -1.30),
+          new BABYLON.Vector3(destCoord.x, targetY, -1.30),
+          destCoord.clone()
+        );
+      } else if (toFloorNum === 2) {
+        // Piso 2 de Edificio B: desde escalera (4.08, -3.15) -> (3.25, -3.18) -> (3.18, -2.85) -> pasillo en Z = -1.90
+        rawLeg2.push(
+          new BABYLON.Vector3(4.08, targetY, -3.15),
+          new BABYLON.Vector3(3.25, targetY, -3.18),
+          new BABYLON.Vector3(3.18, targetY, -2.85),
+          new BABYLON.Vector3(3.18, targetY, -1.90),
+          new BABYLON.Vector3(destCoord.x, targetY, -1.90),
+          destCoord.clone()
+        );
+      } else {
+        // Piso 3 de Edificio B: el pasillo principal corre a lo largo del eje Z en X = -0.50
+        const pLanding   = new BABYLON.Vector3(-0.49, targetY, -11.40);
+        const pThreshold = new BABYLON.Vector3(-0.50, targetY, -3.15);
+        const pCorridor  = new BABYLON.Vector3(-0.50, targetY, destCoord.z);
+        const pDest      = new BABYLON.Vector3(destCoord.x, targetY, destCoord.z);
+        rawLeg2.push(pLanding, pThreshold, pCorridor, pDest);
+      }
     } else if (edificio === 'C') {
       // Escalera Edificio C
       const pLanding   = new BABYLON.Vector3(-2.20, targetY, 9.70);
@@ -1183,8 +1219,9 @@ export class MapNavigationService {
           const pDest   = new BABYLON.Vector3(finalDestCoord.x, intermediateY, finalDestCoord.z);
           rawLeg2.push(pFacing, pDest);
         } else if (pNumTarget === '2') {
-          const pCorridor = new BABYLON.Vector3(-0.50, intermediateY, entryB.z);
-          const pFacing   = new BABYLON.Vector3(-0.50, intermediateY, finalDestCoord.z);
+          // Edificio B Piso 2: pasillo corre por el eje X en Z = -1.90
+          const pCorridor = new BABYLON.Vector3(entryB.x, intermediateY, -1.90);
+          const pFacing   = new BABYLON.Vector3(finalDestCoord.x, intermediateY, -1.90);
           const pDest     = new BABYLON.Vector3(finalDestCoord.x, intermediateY, finalDestCoord.z);
           rawLeg2.push(entryB, pCorridor, pFacing, pDest);
         } else {
@@ -1289,20 +1326,73 @@ export class MapNavigationService {
     ]
   };
 
-  private async getSedeNavPath(): Promise<any> {
+  private async getSedeNavPath(allPaths?: any[]): Promise<any> {
     try {
-      const all = await this.navegacionApiService.getNavigationPaths();
+      const all = allPaths ?? await this.navegacionApiService.getNavigationPaths();
       const found = all.find((doc: any) => {
         const id = (doc.id || '').toLowerCase();
         const ed = (doc.Edificio || doc.edificio || '').toString().toLowerCase();
         const piso = (doc.Piso || doc.piso || '').toString().toLowerCase();
-        return id.includes('edificios-sede') || id.includes('sede') || ed === 's' || piso.includes('campus');
+        return id === 'navpathedificios-sede' || id.includes('edificios-sede') || ed === 's' || ed === 'edificios' || piso.includes('campus');
       });
       if (found) return found;
     } catch {
       // Usar copia local del navpath de la Sede si la consulta falla
     }
     return MapNavigationService.FALLBACK_SEDE_NAVPATH;
+  }
+
+  private findBuildingSedeNavPath(allPaths: any[], targetBuilding: BuildingId): any | null {
+    const bLower = (targetBuilding || '').toLowerCase();
+    if (!bLower || bLower === 's' || !Array.isArray(allPaths)) return null;
+
+    const exactId = `navpathedificio${bLower}-sede`;
+    return allPaths.find((doc: any) => {
+      const id = (doc.id || '').toLowerCase().trim();
+      if (id === exactId) return true;
+      const ed = this.claveEdificio((doc.Edificio || doc.edificio || '').toString());
+      return id.includes('sede') && (ed === bLower || id.includes(`edificio${bLower}`));
+    }) ?? null;
+  }
+
+  private buildDirectSedeLegFromDoc(
+    doc: any,
+    targetBuilding: BuildingId
+  ): { accessName: string; points: BABYLON.Vector3[] } | null {
+    const bUpper = (targetBuilding || '').toUpperCase();
+    const accesos = this.extractNamedEntries(doc?.Accesos || doc?.accesos, 'Acceso');
+    const giros = this.extractNamedEntries(doc?.Giros || doc?.giros || doc?.Turns || doc?.turns, 'Giro');
+
+    const isStartName = (name: string) =>
+      /^(inicio|entradaprincipal|entradasede)$/i.test(this.norm(name).replace(/\s+/g, ''));
+
+    const startAcc = accesos.find(a => isStartName(a.name));
+    const buildingAcc = accesos.find(a => !isStartName(a.name));
+
+    const rawPoints: BABYLON.Vector3[] = [];
+    if (startAcc) rawPoints.push(startAcc.pos);
+    for (const g of giros) rawPoints.push(g.pos);
+    if (buildingAcc) rawPoints.push(buildingAcc.pos);
+
+    const cleaned = this.cleanRoutePoints(rawPoints);
+    if (cleaned.length < 2) return null;
+
+    // Filtrar micro-desplazamientos intermedios (< 1.5u) en rutas de Sede para que el primer paso sea visible
+    const filtered: BABYLON.Vector3[] = [cleaned[0]];
+    for (let i = 1; i < cleaned.length - 1; i++) {
+      if (BABYLON.Vector3.Distance(filtered[filtered.length - 1], cleaned[i]) >= 1.5) {
+        filtered.push(cleaned[i]);
+      }
+    }
+    filtered.push(cleaned[cleaned.length - 1]);
+
+    const finalPoints = this.cleanRoutePoints(filtered);
+    if (finalPoints.length < 2) return null;
+
+    return {
+      accessName: buildingAcc?.name || `EntradaEdificio${bUpper}`,
+      points: finalPoints
+    };
   }
 
   private extractNamedEntries(container: any, fallbackPrefix: string): Array<{ name: string; pos: BABYLON.Vector3 }> {
@@ -1617,7 +1707,7 @@ export class MapNavigationService {
       if (new RegExp(`(?:entrada|pasillo|acceso|puerta|conector|salida).*?${bUpper}$`, 'i').test(trimmed)) {
         // Evitar que "EntradaCasino" u otros nombres comunes coincidan accidentalmente con la letra O/A
         const withoutTrailing = trimmed.slice(0, -1).toLowerCase();
-        if (/(entrada|pasillo|acceso|puerta|conector|salida|edificio)$/i.test(withoutTrailing)) {
+        if (/(entrada|pasillo|acceso|puerta|conector|salida|edificio|principal|trasera|lateral|norte|sur|este|oeste)$/i.test(withoutTrailing)) {
           return true;
         }
       }
@@ -1650,10 +1740,16 @@ export class MapNavigationService {
           pos: findInteriorByKey('ConectorEdificioA') ?? new BABYLON.Vector3(-5.20, floor1Y, -1.90)
         };
       }
+      if (keyNorm.includes('conectoredificiob')) {
+        return {
+          accessLabel: 'PrimeraEntrada',
+          pos: findInteriorByKey('PrimeraEntrada') ?? new BABYLON.Vector3(9.75, floor1Y, -1.33)
+        };
+      }
       if (keyNorm.includes('primeraentradab')) {
         return {
-          accessLabel: 'SalidaPrincipal',
-          pos: findInteriorByKey('SalidaPrincipal') ?? new BABYLON.Vector3(-2.50, floor1Y, -1.90)
+          accessLabel: 'PrimeraEntrada',
+          pos: findInteriorByKey('PrimeraEntrada') ?? new BABYLON.Vector3(9.75, floor1Y, -1.33)
         };
       }
       if (keyNorm.includes('segundaentradab')) {
@@ -1723,8 +1819,8 @@ export class MapNavigationService {
     if (bUpper === 'B') {
       const landing = stairConn
         ? new BABYLON.Vector3(stairConn.pos.x, y, stairConn.pos.z)
-        : new BABYLON.Vector3(3.90, y, -2.60);
-      return { name: 'Escalera Edificio B', landing, threshold: new BABYLON.Vector3(landing.x, y, -1.30) };
+        : new BABYLON.Vector3(3.83, y, -2.60);
+      return { name: 'Escalera Edificio B', landing, threshold: new BABYLON.Vector3(4.41, y, -1.64) };
     }
     if (bUpper === 'G') {
       return {
@@ -1763,28 +1859,32 @@ export class MapNavigationService {
 
     if (bUpper === 'B') {
       if (floorNum === 1) {
-        // Piso 1 de Edificio B: pasillo longitudinal en Z = -1.30 y Hall Central en (6.70, 1.30)
+        // Piso 1 de Edificio B: entrada principal en (9.75, -1.33) hacia escalera en (3.83, -2.60) o conector A
         if (entryPoint.x > 7.5) {
-          if (targetCoord.x > 6.5 && targetCoord.z > 0) {
+          pts.push(
+            new BABYLON.Vector3(7.91, y, -1.50),
+            new BABYLON.Vector3(6.60, y, -1.54),
+            new BABYLON.Vector3(4.41, y, -1.64)
+          );
+          if (targetCoord.z < -2.0 && targetCoord.x >= 3.0 && targetCoord.x <= 5.0) {
+            pts.push(new BABYLON.Vector3(3.83, y, -2.60));
+          } else if (targetCoord.x > 6.5 && targetCoord.z > 0) {
             pts.push(new BABYLON.Vector3(6.70, y, 1.30));
           } else {
-            if (entryPoint.z > 0) {
-              pts.push(new BABYLON.Vector3(6.70, y, 1.30));
-            }
-            pts.push(new BABYLON.Vector3(6.60, y, -1.30));
-            if (targetCoord.x < 4.5) {
-              pts.push(new BABYLON.Vector3(4.10, y, -1.30));
-            }
-            pts.push(new BABYLON.Vector3(targetCoord.x, y, -1.30));
+            pts.push(new BABYLON.Vector3(targetCoord.x, y, -1.64));
           }
         } else {
           pts.push(new BABYLON.Vector3(entryPoint.x, y, -1.30));
           pts.push(new BABYLON.Vector3(targetCoord.x, y, -1.30));
         }
       } else if (floorNum === 2) {
-        // Piso 2 de Edificio B: desde escalera (3.30, -8.00) -> JuntoAEscalera (3.10, -1.90) -> pasillo X
-        pts.push(new BABYLON.Vector3(3.10, y, -1.90));
-        pts.push(new BABYLON.Vector3(targetCoord.x, y, -1.90));
+        // Piso 2 de Edificio B: desde escalera (4.08, -3.15) -> (3.25, -3.18) -> (3.18, -2.85) -> pasillo Z = -1.90
+        pts.push(
+          new BABYLON.Vector3(3.25, y, -3.18),
+          new BABYLON.Vector3(3.18, y, -2.85),
+          new BABYLON.Vector3(3.18, y, -1.90),
+          new BABYLON.Vector3(targetCoord.x, y, -1.90)
+        );
       } else {
         // Piso 3 de Edificio B: pasillo longitudinal en X = -0.50
         pts.push(new BABYLON.Vector3(-0.50, y, -3.15));
@@ -1816,7 +1916,7 @@ export class MapNavigationService {
     const floorNum = this.clavePiso(targetFloor) ?? 2;
 
     if (bUpper === 'B') {
-      if (floorNum === 2) return new BABYLON.Vector3(3.30, targetY, -8.00);
+      if (floorNum === 2) return new BABYLON.Vector3(4.08, targetY, -3.15);
       return new BABYLON.Vector3(-0.49, targetY, -11.40);
     }
     if (bUpper === 'G') {
@@ -1847,6 +1947,8 @@ export class MapNavigationService {
     sedeAccessName?: string;
     sedeMissingAccessMessage?: string;
     targetBuilding?: BuildingId;
+    sedeEntryBuilding?: BuildingId;
+    lateralDirection?: 'left' | 'right' | 'lateral-right' | 'lateral-left';
     needsFloorChangeInTarget?: boolean;
     stairNameInTarget?: string;
     verticalDirection?: 'up' | 'down';
@@ -1854,8 +1956,10 @@ export class MapNavigationService {
     leg1Points?: BABYLON.Vector3[];
     leg2Points?: BABYLON.Vector3[];
     leg3Points?: BABYLON.Vector3[];
+    leg4Points?: BABYLON.Vector3[];
   } | null> {
-    const sedePath = await this.getSedeNavPath();
+    const allNavPaths = await this.navegacionApiService.getNavigationPaths().catch(() => []);
+    const sedePath = await this.getSedeNavPath(allNavPaths);
     const graph = this.buildSedeGraph(sedePath);
 
     // Determinar punto de inicio en Sede (EntradaPrincipal en NavPathEdificioS-Sede o SEDE_DEFAULT_START)
@@ -1912,10 +2016,14 @@ export class MapNavigationService {
       };
     }
 
-    // ── Caso 2: El destino está en otro edificio -> verificar accesos en NavPathEdificioS-Sede ──
+    // ── Caso 2: El destino está en otro edificio -> verificar ruta dedicada NavPathEdificio<X>-Sede o accesos en NavPathEdificioS-Sede ──
+    const directBuildingSedeDoc = this.findBuildingSedeNavPath(allNavPaths, targetBuilding);
+    const directSedeRoute = directBuildingSedeDoc
+      ? this.buildDirectSedeLegFromDoc(directBuildingSedeDoc, targetBuilding)
+      : null;
     const candidateAccesos = this.findSedeAccessesForBuilding(sedePath, targetBuilding);
 
-    if (candidateAccesos.length === 0) {
+    if (!directSedeRoute && candidateAccesos.length === 0) {
       // No hay acceso definido en NavPathEdificioS-Sede para este edificio:
       // acercarse lo más posible por el navpath de la Sede y mostrar mensaje informativo.
       const sceneCenter = sedeBuildingPosGetter ? sedeBuildingPosGetter(targetBuilding) : null;
@@ -1986,7 +2094,76 @@ export class MapNavigationService {
       : null;
     const piso1Objective = floor1Stair ? floor1Stair.landing : finalDestCoord;
 
-    // Seleccionar el acceso de la Sede más pertinente para llegar al objetivo dentro del edificio
+    // ── Camino más corto hacia Edificio A desde Sede: entrar por Edificio B y cruzar conector B -> A ──
+    if (targetBuilding === 'A') {
+      const bSedeDoc = this.findBuildingSedeNavPath(allNavPaths, 'B');
+      const bSedeRoute = bSedeDoc ? this.buildDirectSedeLegFromDoc(bSedeDoc, 'B') : null;
+      if (bSedeRoute) {
+        const bFloor1Paths = await this.navegacionApiService.getNavigationPathsByEdificioYPiso('B', 'Piso 1').catch(() => []);
+        const bFloor1NavPath = bFloor1Paths[0] ?? null;
+        const bEntry = this.resolveInteriorEntryPoint('ConectorEdificioB', 'B', bFloor1NavPath);
+        const bY = this.buildingRegistry.getFloorElevation('Piso 1', 'B');
+        const bExitToA = this.resolveInteriorEntryPoint('ConectorEdificioA', 'B', bFloor1NavPath);
+        const bExitPos = new BABYLON.Vector3(bExitToA.pos.x, bY, bExitToA.pos.z);
+        const leg2Points = this.buildInteriorLegFromEntry('B', 'Piso 1', bEntry.pos, bExitPos);
+
+        const aY = this.buildingRegistry.getFloorElevation('Piso 1', 'A');
+        const aEntry = this.resolveInteriorEntryPoint('ConectorEdificioB', 'A', floor1NavPath);
+        const aEntryPos = new BABYLON.Vector3(aEntry.pos.x, aY, aEntry.pos.z);
+        const lateralDirection = await this.getInterBuildingLateralDirection('B', 'A', 'Piso 1');
+
+        if (needsFloorChangeInTarget && floor1Stair) {
+          const leg3Points = this.buildInteriorLegFromEntry('A', 'Piso 1', aEntryPos, floor1Stair.landing);
+          const upperLanding = this.getUpperFloorStairLanding('A', targetPiso);
+          const leg4Points = this.buildInteriorLegFromEntry('A', targetPiso, upperLanding, finalDestCoord);
+          const verticalDirection: 'up' | 'down' = targetFloorNum < 1 ? 'down' : 'up';
+
+          return {
+            coord: finalDestCoord,
+            routePoints: bSedeRoute.points,
+            statusText: `${destinationName} — Edificio A / ${targetPiso} (vía Edificio B)`,
+            piso: targetPiso,
+            edificio: 'A',
+            isSedeNavigation: true,
+            hasSedeAccess: true,
+            sedeAccessName: 'Edificio B',
+            sedeEntryBuilding: 'B',
+            lateralDirection,
+            targetBuilding: 'A',
+            needsFloorChangeInTarget: true,
+            stairNameInTarget: floor1Stair.name,
+            verticalDirection,
+            targetFloor: targetPiso,
+            leg1Points: bSedeRoute.points,
+            leg2Points,
+            leg3Points,
+            leg4Points
+          };
+        } else {
+          const leg3Points = this.buildInteriorLegFromEntry('A', 'Piso 1', aEntryPos, finalDestCoord);
+          return {
+            coord: finalDestCoord,
+            routePoints: bSedeRoute.points,
+            statusText: `${destinationName} — Edificio A / ${targetPiso} (vía Edificio B)`,
+            piso: targetPiso,
+            edificio: 'A',
+            isSedeNavigation: true,
+            hasSedeAccess: true,
+            sedeAccessName: 'Edificio B',
+            sedeEntryBuilding: 'B',
+            lateralDirection,
+            targetBuilding: 'A',
+            needsFloorChangeInTarget: false,
+            targetFloor: targetPiso,
+            leg1Points: bSedeRoute.points,
+            leg2Points,
+            leg3Points
+          };
+        }
+      }
+    }
+
+    // Seleccionar la ruta exterior en Sede: priorizar documento dedicado NavPathEdificio<X>-Sede si existe
     let bestOption: {
       sedeAccessName: string;
       sedeAccessNodeId: string;
@@ -1995,27 +2172,38 @@ export class MapNavigationService {
       score: number;
     } | null = null;
 
-    for (const acc of candidateAccesos) {
-      const sedeNodeId = graph.nameToId.get(this.norm(acc.name));
-      if (!sedeNodeId) continue;
-      const sedePathRes = this.dijkstraGraphPath(graph, 'sede_start', sedeNodeId);
-      if (!sedePathRes) continue;
+    if (directSedeRoute) {
+      const interiorEntry = this.resolveInteriorEntryPoint(directSedeRoute.accessName, targetBuilding, floor1NavPath);
+      bestOption = {
+        sedeAccessName: directSedeRoute.accessName,
+        sedeAccessNodeId: 'direct_sede_doc',
+        interiorEntry,
+        leg1Points: directSedeRoute.points,
+        score: 0
+      };
+    } else {
+      for (const acc of candidateAccesos) {
+        const sedeNodeId = graph.nameToId.get(this.norm(acc.name));
+        if (!sedeNodeId) continue;
+        const sedePathRes = this.dijkstraGraphPath(graph, 'sede_start', sedeNodeId);
+        if (!sedePathRes) continue;
 
-      const interiorEntry = this.resolveInteriorEntryPoint(acc.name, targetBuilding, floor1NavPath);
-      const interiorDist = Math.hypot(
-        interiorEntry.pos.x - piso1Objective.x,
-        interiorEntry.pos.z - piso1Objective.z
-      );
-      const totalScore = interiorDist + 0.15 * sedePathRes.distance;
+        const interiorEntry = this.resolveInteriorEntryPoint(acc.name, targetBuilding, floor1NavPath);
+        const interiorDist = Math.hypot(
+          interiorEntry.pos.x - piso1Objective.x,
+          interiorEntry.pos.z - piso1Objective.z
+        );
+        const totalScore = interiorDist + 0.15 * sedePathRes.distance;
 
-      if (!bestOption || totalScore < bestOption.score) {
-        bestOption = {
-          sedeAccessName: acc.name,
-          sedeAccessNodeId: sedeNodeId,
-          interiorEntry,
-          leg1Points: sedePathRes.points,
-          score: totalScore
-        };
+        if (!bestOption || totalScore < bestOption.score) {
+          bestOption = {
+            sedeAccessName: acc.name,
+            sedeAccessNodeId: sedeNodeId,
+            interiorEntry,
+            leg1Points: sedePathRes.points,
+            score: totalScore
+          };
+        }
       }
     }
 
@@ -2094,6 +2282,7 @@ export class MapNavigationService {
     isMultiFloor?: boolean;
     leg1Points?: BABYLON.Vector3[];
     leg2Points?: BABYLON.Vector3[];
+    leg4Points?: BABYLON.Vector3[];
     chosenStairName?: string;
     direction?: 'up' | 'down';
     isInterBuilding?: boolean;
@@ -2112,6 +2301,7 @@ export class MapNavigationService {
     hasSedeAccess?: boolean;
     isSedeOnlyDestination?: boolean;
     sedeAccessName?: string;
+    sedeEntryBuilding?: BuildingId;
     sedeMissingAccessMessage?: string;
   } | null> {
     const loc = await this.findLocationByName(destinationName);
@@ -2244,15 +2434,28 @@ export class MapNavigationService {
       return null;
     }
 
-    // Para Edificios B, C y D, asegurar que el recorrido en el mismo piso siga el pasillo longitudinal (eje Z)
+    // Para Edificios B, C y D, asegurar que el recorrido en el mismo piso siga el pasillo longitudinal
     if (edificio === 'B') {
       const targetY = destination.y;
-      const startZ = currentFloor.includes('piso3') ? -8.70 : -1.90;
-      routePoints = this.cleanRoutePoints([
-        new BABYLON.Vector3(-0.40, targetY, startZ),
-        new BABYLON.Vector3(-0.40, targetY, destination.z),
-        destination.clone()
-      ]);
+      if (currentFloor.includes('piso3') || currentFloor.includes('3.obj') || piso === 'Piso 3') {
+        routePoints = this.cleanRoutePoints([
+          new BABYLON.Vector3(-0.40, targetY, -8.70),
+          new BABYLON.Vector3(-0.40, targetY, destination.z),
+          destination.clone()
+        ]);
+      } else if (currentFloor.includes('piso2') || currentFloor.includes('2.obj') || piso === 'Piso 2') {
+        routePoints = this.cleanRoutePoints([
+          new BABYLON.Vector3(-3.50, targetY, -1.90),
+          new BABYLON.Vector3(destination.x, targetY, -1.90),
+          destination.clone()
+        ]);
+      } else {
+        routePoints = this.cleanRoutePoints([
+          new BABYLON.Vector3(-5.20, targetY, -1.30),
+          new BABYLON.Vector3(destination.x, targetY, -1.30),
+          destination.clone()
+        ]);
+      }
     } else if (edificio === 'C') {
       const targetY = destination.y;
       const isSecondFloor = currentFloor.includes('piso2') || currentFloor.includes('2.obj') || piso === 'Piso 2';

@@ -110,7 +110,8 @@
   max-height: calc(100% - 240px);  // deja margen inferior para la tarjeta de locación
   overflow-y: auto;
   overflow-x: visible;
-  pointer-events: none;
+  pointer-events: auto;
+  touch-action: pan-y;
 
   // Ocultar scrollbar pero permitir scroll
   scrollbar-width: none;
@@ -231,6 +232,10 @@
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   pointer-events: all; // Override del pointer-events: none del panel padre
   margin-top: 2px;
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  flex-shrink: 0;
 }
 
 .nav-arrow-btn {
@@ -1340,8 +1345,8 @@
     right: 8px;
     top: 108px;
     gap: 6px;
-    max-height: 34vh;
-    max-height: 34dvh;
+    max-height: 44vh;
+    max-height: 44dvh;
   }
 
   .nav-steps-header {
