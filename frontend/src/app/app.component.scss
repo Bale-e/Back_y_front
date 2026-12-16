@@ -8,9 +8,9 @@
   padding: 16px;
 }
 
-// En celular el margen se reduce para aprovechar el ancho de la pantalla
+// En celular el mapa va a pantalla completa, sin margen
 @media (max-width: 600px) {
   .app-root {
-    padding: 8px;
+    padding: 0;
   }
 }

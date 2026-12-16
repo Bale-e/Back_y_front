@@ -1469,3 +1469,10 @@
     transform: none;
   }
 }
+// ── Celular: el mapa ocupa toda la pantalla ──────────────────────────────
+@media (max-width: 600px) {
+  :host {
+    height: 100vh;
+    height: 100dvh; // sin el -64px: no hay cabecera y ese margen dejaba la franja negra
+  }
+}

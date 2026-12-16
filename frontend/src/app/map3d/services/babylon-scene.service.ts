@@ -41,6 +41,21 @@ export class BabylonSceneService implements OnDestroy {
   private idleTimer: any = null;
   private baseRadius = 210;
   private zoomTime = 0;
+    // Detección de "tap" (toque corto o clic sin arrastrar) y de gestos multitáctiles
+  private tapStart: { x: number; y: number; time: number } | null = null;
+  private activePointerIds = new Set<number>();
+  private readonly tapMaxMovePx = 10;
+  private readonly tapMaxDurationMs = 500;
+    // Gestos de mapa con dos dedos: giro (twist) y desplazamiento
+  private touchPoints = new Map<number, { x: number; y: number }>();
+  private lastTwistAngle: number | null = null;
+  private twistAccum = 0;
+  private twistActive = false;
+  private readonly twistActivationRad = 0.1; // ~6°: evita girar sin querer mientras haces zoom o desplazas
+  private readonly twistDirection = 1;       // si sientes el giro al revés, cámbialo a -1
+  private readonly panSensibilityFactor = 6000; // más bajo = el mapa se desplaza más rápido
+  private panBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
+  private panBoundsRoot: BABYLON.TransformNode | null = null;
 
   // Zoom in y enfoque de edificios en la Sede + control unificado de animaciones de cámara
   private cameraAnimId = 0;
@@ -50,6 +65,8 @@ export class BabylonSceneService implements OnDestroy {
   private readonly defaultSedeTarget = new BABYLON.Vector3(0, 0, 0);
   private readonly defaultSedeRadius = 210;
   private readonly buildingFocusRadius = 140;
+  private readonly buildingFocusMinRadius = 45;
+  private readonly buildingFocusMaxRadius = 150;
 
   // Iluminación y destacado de grupos en el modelo Sede
   private highlightLayer: BABYLON.HighlightLayer | null = null;
@@ -89,6 +106,7 @@ export class BabylonSceneService implements OnDestroy {
     canvas.style.height = '100%';
     canvas.style.display = 'block';
     canvas.style.outline = 'none';
+    canvas.style.touchAction = 'none';
     canvasContainer.replaceChildren(canvas);
 
     // preserveDrawingBuffer en false (antes true): obliga a la GPU a conservar
@@ -109,31 +127,50 @@ export class BabylonSceneService implements OnDestroy {
     this.setupUrbanContext();
     this.inacapitoGuide.preloadModel(this.scene);
 
+        // Al presionar solo se registra la interacción y se capturan las coordenadas (F12).
+    // La selección de mallas y edificios se resuelve al SOLTAR (tap): ver handleCanvasTap().
     this.scene.onPointerDown = (evt, pickResult) => {
       if (evt.button === 0) {
         const validPick = (pickResult?.hit && pickResult.pickedMesh && pickResult.pickedMesh.name !== 'skyBox')
           ? pickResult
           : this.scene?.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.isVisible && m.name !== 'skyBox');
         this.processCoordinatePick(validPick, this.scene?.pointerX, this.scene?.pointerY, true);
-
-        const pickedMesh = validPick?.pickedMesh;
-        const isSede = this.currentBuilding === 'S' || this.isSedeModelName(this.currentFloorModel, this.currentBuilding);
-        const building = isSede && pickedMesh ? this.identifyBuildingFromMesh(pickedMesh.name, pickedMesh) : null;
-
-        if (building) {
-          // Si se hace click en un edificio de la Sede, no consideramos esto interacción manual que detenga el giro
-          this.cancelUserInteraction();
-        } else {
-          this.registerUserInteraction();
-        }
-
-        if (onMeshClicked && pickedMesh) {
-          onMeshClicked(pickedMesh.name, validPick || (this.scene?.pick(this.scene.pointerX, this.scene.pointerY) as any));
-        }
-      } else {
-        this.registerUserInteraction();
       }
+      this.registerUserInteraction();
     };
+
+    // Tap = un solo dedo/botón, sin arrastrar y corto. Un segundo dedo (pellizco) lo invalida.
+    this.activePointerIds.clear();
+    this.tapStart = null;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') this.activePointerIds.clear();
+      this.activePointerIds.add(e.pointerId);
+      if (this.activePointerIds.size === 1 && e.button === 0) {
+        this.tapStart = { x: e.clientX, y: e.clientY, time: performance.now() };
+      } else {
+        this.tapStart = null;
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (this.tapStart && Math.hypot(e.clientX - this.tapStart.x, e.clientY - this.tapStart.y) > this.tapMaxMovePx) {
+        this.tapStart = null;
+      }
+    });
+
+    const finishPointer = (e: PointerEvent, cancelled: boolean) => {
+      const start = this.tapStart;
+      this.activePointerIds.delete(e.pointerId);
+      if (this.activePointerIds.size > 0) return;
+      this.tapStart = null;
+      if (!start || cancelled) return;
+      if (performance.now() - start.time > this.tapMaxDurationMs) return;
+      const rect = canvas.getBoundingClientRect();
+      this.handleCanvasTap(e.clientX - rect.left, e.clientY - rect.top, onMeshClicked);
+    };
+    canvas.addEventListener('pointerup', (e) => finishPointer(e, false));
+    canvas.addEventListener('pointercancel', (e) => finishPointer(e, true));
 
     this.scene.onPointerMove = (_evt, pickResult) => {
       this.processCoordinatePick(pickResult, this.scene?.pointerX, this.scene?.pointerY, false);
@@ -159,9 +196,11 @@ export class BabylonSceneService implements OnDestroy {
     window.addEventListener('keydown', this.f12KeyHandler);
 
     this.ngZone.runOutsideAngular(() => {
-      this.engine?.runRenderLoop(() => {
+        this.engine?.runRenderLoop(() => {
         this.followInacapitoInRenderLoop();
         this.clampCameraAboveGround();
+        this.updatePanSensibility();
+        this.clampCameraTargetToModel();
         this.scene?.render();
         this.updateScreenMarkers();
         this.handleAutoRotation();
@@ -190,6 +229,20 @@ export class BabylonSceneService implements OnDestroy {
     this.applyCameraLimits();
     this.baseRadius = initialRadius;
     this.camera.attachControl(canvas, true);
+        // Zoom con dos dedos. Por defecto Babylon lo calcula con la distancia al cuadrado entre los dedos
+    // y casi no se nota con radios grandes como el de la Sede (210). El modo "natural" es proporcional
+    // a la separación de los dedos, y funciona igual en la Sede que dentro de un edificio.
+        const pointersInput: any = this.camera.inputs.attached['pointers'];
+    if (pointersInput) {
+      pointersInput.useNaturalPinchZoom = true;
+      // Dos dedos: zoom + desplazamiento al mismo tiempo (la sensibilidad se ajusta en updatePanSensibility)
+      pointersInput.multiTouchPanning = true;
+      pointersInput.multiTouchPanAndZoom = true;
+    }
+    // Desplazamiento "de mapa": se mueve sobre el suelo (adelante/atrás/lados respecto a hacia dónde miras),
+    // sin subir ni bajar el punto que mira la cámara.
+    this.camera.panningAxis = new BABYLON.Vector3(1, 0, 1);
+    this.setupTwoFingerRotation(canvas);
 
     const onInteraction = () => this.registerUserInteraction();
     canvas.addEventListener('pointerdown', onInteraction);
@@ -262,6 +315,111 @@ export class BabylonSceneService implements OnDestroy {
       this.camera.beta = this.maxCameraBeta;
       this.camera.inertialBetaOffset = 0;
     }
+  }
+  /**
+   * Giro con dos dedos (twist): al girar los dedos la vista rota alrededor del punto que mira la cámara.
+   * El zoom y el desplazamiento con dos dedos los resuelve Babylon; el giro no viene incluido.
+   */
+  private setupTwoFingerRotation(canvas: HTMLCanvasElement): void {
+    this.touchPoints.clear();
+    this.lastTwistAngle = null;
+    this.twistAccum = 0;
+    this.twistActive = false;
+
+    const currentAngle = (): number | null => {
+      if (this.touchPoints.size !== 2) return null;
+      const [a, b] = Array.from(this.touchPoints.values());
+      return Math.atan2(b.y - a.y, b.x - a.x);
+    };
+
+    const resetTwist = () => {
+      this.lastTwistAngle = currentAngle();
+      this.twistAccum = 0;
+      this.twistActive = false;
+    };
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      this.touchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      resetTwist();
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      const point = this.touchPoints.get(e.pointerId);
+      if (!point) return;
+      point.x = e.clientX;
+      point.y = e.clientY;
+
+      const angle = currentAngle();
+      if (angle === null || this.lastTwistAngle === null || !this.camera || this.isCameraTransitioning) {
+        this.lastTwistAngle = angle;
+        return;
+      }
+
+      let delta = angle - this.lastTwistAngle;
+      if (delta > Math.PI) delta -= Math.PI * 2;
+      else if (delta < -Math.PI) delta += Math.PI * 2;
+      this.lastTwistAngle = angle;
+
+      // Zona muerta: un pellizco o desplazamiento "recto" siempre tiene un poco de giro involuntario
+      if (!this.twistActive) {
+        this.twistAccum += delta;
+        if (Math.abs(this.twistAccum) < this.twistActivationRad) return;
+        this.twistActive = true;
+      }
+
+      this.camera.alpha += delta * this.twistDirection;
+    });
+
+    const release = (e: PointerEvent) => {
+      if (this.touchPoints.delete(e.pointerId)) {
+        resetTwist();
+      }
+    };
+    canvas.addEventListener('pointerup', release);
+    canvas.addEventListener('pointercancel', release);
+  }
+
+  /**
+   * Babylon no escala el desplazamiento con la distancia de la cámara: con el radio de la Sede (210)
+   * un valor fijo se siente lentísimo y dentro de un edificio (radio ~28) velocísimo.
+   * Se recalcula cada cuadro para que el mapa siga a los dedos con cualquier nivel de zoom.
+   */
+  private updatePanSensibility(): void {
+    if (!this.camera) return;
+    const pointersInput: any = this.camera.inputs.attached['pointers'];
+    if (!pointersInput) return;
+    pointersInput.panningSensibility = this.panSensibilityFactor / Math.max(this.camera.radius, 1);
+  }
+
+  /** Límites donde puede estar el punto que mira la cámara: el modelo activo más un margen del 10 %. */
+  private getPanBounds(): { minX: number; maxX: number; minZ: number; maxZ: number } | null {
+    const root = this.modelRoot;
+    if (!root || root.isDisposed()) return null;
+    if (this.panBoundsRoot !== root) {
+      const b = this.getActiveModelWorldBounds(0);
+      if (!b) return null;
+      const margin = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * 0.1;
+      this.panBounds = {
+        minX: b.minX - margin,
+        maxX: b.maxX + margin,
+        minZ: b.minZ - margin,
+        maxZ: b.maxZ + margin
+      };
+      this.panBoundsRoot = root;
+    }
+    return this.panBounds;
+  }
+
+  private clampCameraTargetToModel(): void {
+    if (!this.camera || this.isCameraTransitioning) return;
+    const bounds = this.getPanBounds();
+    if (!bounds) return;
+    const t = this.camera.target;
+    if (t.x < bounds.minX) t.x = bounds.minX;
+    else if (t.x > bounds.maxX) t.x = bounds.maxX;
+    if (t.z < bounds.minZ) t.z = bounds.minZ;
+    else if (t.z > bounds.maxZ) t.z = bounds.maxZ;
   }
 
   private shortestAngleDelta(from: number, to: number): number {
@@ -342,6 +500,33 @@ export class BabylonSceneService implements OnDestroy {
         }
       });
     });
+  }
+    /**
+   * Resuelve un tap (toque corto o clic sin arrastrar) sobre el canvas: identifica la malla tocada
+   * y avisa al componente. Antes esto pasaba al presionar, y por eso arrastrar o hacer pellizco sobre
+   * un edificio abría el cartel y lanzaba animaciones de cámara que se peleaban con el gesto.
+   */
+  private handleCanvasTap(
+    x: number,
+    y: number,
+    onMeshClicked?: (meshName: string, pickInfo: BABYLON.PickingInfo) => void
+  ): void {
+    if (!this.scene || !onMeshClicked) return;
+
+    let pick = this.scene.pick(x, y);
+    if (!(pick?.hit && pick.pickedMesh && pick.pickedMesh.name !== 'skyBox')) {
+      pick = this.scene.pick(x, y, (m) => m.isVisible && m.name !== 'skyBox');
+    }
+    const pickedMesh = pick?.hit ? pick.pickedMesh : null;
+    if (!pick || !pickedMesh) return;
+
+    const isSede = this.currentBuilding === 'S' || this.isSedeModelName(this.currentFloorModel, this.currentBuilding);
+    if (isSede && this.identifyBuildingFromMesh(pickedMesh.name, pickedMesh)) {
+      // Tap sobre un edificio de la Sede: no detener el giro de presentación
+      this.cancelUserInteraction();
+    }
+
+    onMeshClicked(pickedMesh.name, pick);
   }
 
   public registerUserInteraction(): void {
@@ -1311,7 +1496,33 @@ export class BabylonSceneService implements OnDestroy {
     // Pequeño zoom in suave hacia el lugar seleccionado mientras el escenario sigue girando
     this.animateFocusOnBuildingInSede(building);
   }
+  /**
+   * Radio de cámara con el que el edificio cabe en pantalla. Se adapta al tamaño real del edificio y
+   * a la forma de la pantalla (celular vertical vs. escritorio), con un mínimo y un máximo.
+   */
+  private getBuildingFocusRadius(building: BuildingId): number {
+    if (!this.engine) return this.buildingFocusRadius;
 
+    let min = new BABYLON.Vector3(Infinity, Infinity, Infinity);
+    let max = new BABYLON.Vector3(-Infinity, -Infinity, -Infinity);
+    for (const m of this.getBuildingMeshesInSede(building)) {
+      m.computeWorldMatrix(true);
+      const bb = m.getBoundingInfo().boundingBox;
+      min = BABYLON.Vector3.Minimize(min, bb.minimumWorld);
+      max = BABYLON.Vector3.Maximize(max, bb.maximumWorld);
+    }
+    if (!isFinite(min.x) || !isFinite(max.x) || !isFinite(min.z) || !isFinite(max.z)) {
+      return this.buildingFocusRadius;
+    }
+
+    const sphereRadius = 0.5 * Math.hypot(max.x - min.x, max.z - min.z);
+    const aspect = this.engine.getRenderWidth() / Math.max(1, this.engine.getRenderHeight());
+    const halfV = (this.camera?.fov ?? 0.8) / 2;
+    const halfH = Math.atan(Math.tan(halfV) * aspect);
+    const fit = (sphereRadius * 0.85) / Math.sin(Math.min(halfV, halfH));
+
+    return Math.max(this.buildingFocusMinRadius, Math.min(this.buildingFocusMaxRadius, fit));
+  }
   /**
    * Realiza una transición suave hacia el edificio seleccionado (zoom in)
    * o restaura la vista general de la Sede (zoom out), manteniendo siempre
@@ -1331,7 +1542,7 @@ export class BabylonSceneService implements OnDestroy {
     if (building) {
       const center = this.getBuildingCenterInSede(this.modelRoot, building);
       endTarget = center.clone();
-      endRadius = this.buildingFocusRadius;
+      endRadius = this.getBuildingFocusRadius(building);
     } else {
       endTarget = this.defaultSedeTarget.clone();
       endRadius = this.defaultSedeRadius;
