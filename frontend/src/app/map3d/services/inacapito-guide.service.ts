@@ -39,6 +39,7 @@ export class InacapitoGuideService {
   private activeStepIndex = 0;
   private isCurrentEntranceTransition = false;
   private isSedeRouteActive = false;
+  private activeWorldBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
 
   // Control de animación de movimiento
   private walkObserver: BABYLON.Observer<BABYLON.Scene> | null = null;
@@ -73,19 +74,31 @@ export class InacapitoGuideService {
    * gestionar visibilidad/fadeouts durante transiciones de piso.
    * @param isEntranceTransition Si es true, activa una zancada y onda de aparición de portal
    */
+  private clampToBounds(point: BABYLON.Vector3): BABYLON.Vector3 {
+    if (!this.activeWorldBounds) return point.clone();
+    return new BABYLON.Vector3(
+      Math.max(this.activeWorldBounds.minX, Math.min(this.activeWorldBounds.maxX, point.x)),
+      point.y,
+      Math.max(this.activeWorldBounds.minZ, Math.min(this.activeWorldBounds.maxZ, point.z))
+    );
+  }
+
   public async setupRoute(
     scene: BABYLON.Scene,
     worldPoints: BABYLON.Vector3[],
     isEntranceTransition = false,
-    isSedeRoute = false
+    isSedeRoute = false,
+    worldBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null
   ): Promise<BABYLON.AbstractMesh[]> {
     this.clear();
     this.currentScene = scene;
-    this.currentWorldPoints = worldPoints.map(p => p.clone());
+    this.activeWorldBounds = worldBounds ? { ...worldBounds } : null;
+    const boundedPoints = worldPoints.map(p => this.clampToBounds(p));
+    this.currentWorldPoints = boundedPoints;
     this.isCurrentEntranceTransition = isEntranceTransition;
     this.isSedeRouteActive = isSedeRoute;
 
-    if (worldPoints.length < 2) {
+    if (boundedPoints.length < 2) {
       return [];
     }
 
@@ -99,10 +112,10 @@ export class InacapitoGuideService {
     const createdMeshes: BABYLON.AbstractMesh[] = [];
 
     // 1. Crear línea punteada y brillante del camino en el piso (guía visual destacada)
-    const totalSegments = worldPoints.length - 1;
+    const totalSegments = boundedPoints.length - 1;
     for (let i = 0; i < totalSegments; i++) {
-      const from = worldPoints[i];
-      const to   = worldPoints[i + 1];
+      const from = boundedPoints[i];
+      const to   = boundedPoints[i + 1];
       const segDist = BABYLON.Vector3.Distance(from, to);
       if (segDist <= 0.05) continue;
 
@@ -213,11 +226,11 @@ export class InacapitoGuideService {
       }
 
       // Posicionar en el punto inicial de la ruta
-      const startPoint = worldPoints[0];
+      const startPoint = this.clampToBounds(boundedPoints[0]);
       rootNode.position.copyFrom(startPoint);
 
-      if (worldPoints.length > 1) {
-        const nextPoint = worldPoints[1];
+      if (boundedPoints.length > 1) {
+        const nextPoint = this.clampToBounds(boundedPoints[1]);
         const lookTarget = new BABYLON.Vector3(nextPoint.x, startPoint.y, nextPoint.z);
         rootNode.lookAt(lookTarget);
       }
@@ -302,7 +315,7 @@ export class InacapitoGuideService {
     if (isLast && totalSegments > 1) {
       // Último paso: Inacapito se ubica en el destino y descansa de pie
       this.stopCurrentWalk();
-      this.activeRootNode.position.copyFrom(to);
+      this.activeRootNode.position.copyFrom(this.clampToBounds(to));
       if (this.activeAnimationGroup) {
         this.activeAnimationGroup.stop();
       }
@@ -310,7 +323,7 @@ export class InacapitoGuideService {
     }
 
     // Iniciar caminata animada a lo largo del segmento
-    this.startSegmentWalk(from, to, clampedIdx);
+    this.startSegmentWalk(this.clampToBounds(from), this.clampToBounds(to), clampedIdx);
   }
 
   /**
@@ -355,10 +368,13 @@ export class InacapitoGuideService {
       const elapsed = performance.now() - startTime;
       const progress = Math.min(1.0, elapsed / durationMs);
 
-      // Interpolación lineal de la posición
-      rootNode.position.x = from.x + (to.x - from.x) * progress;
-      rootNode.position.y = from.y + (to.y - from.y) * progress;
-      rootNode.position.z = from.z + (to.z - from.z) * progress;
+      // Interpolación lineal de la posición dentro de los límites del mapa
+      const nextPos = this.clampToBounds(new BABYLON.Vector3(
+        from.x + (to.x - from.x) * progress,
+        from.y + (to.y - from.y) * progress,
+        from.z + (to.z - from.z) * progress
+      ));
+      rootNode.position.copyFrom(nextPos);
 
       // Zancada de entrada natural al aparecer desde el conector inter-edificio
       if (this.isCurrentEntranceTransition && expectedStepIdx === 0) {
@@ -481,6 +497,7 @@ export class InacapitoGuideService {
     this.currentWorldPoints = [];
     this.activeStepIndex = 0;
     this.isSedeRouteActive = false;
+    this.activeWorldBounds = null;
     this.currentScene = null;
   }
 }

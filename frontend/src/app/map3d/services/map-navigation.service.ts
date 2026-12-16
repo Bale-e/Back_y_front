@@ -521,6 +521,23 @@ export class MapNavigationService {
     return null;
   }
 
+  /**
+   * Extrae las coordenadas 3D de una locación normalizando coordenadas crudas
+   * del OBJ de Edificio A Piso 1 al sistema mundo de BabylonJS si aún no fueron convertidas.
+   */
+  private extractLocWorldVec3(loc: any, edificio: BuildingId, piso: string): BABYLON.Vector3 | null {
+    const raw = this.extractVec3(loc);
+    if (!raw) return null;
+    const isEdA = (edificio || '').toUpperCase() === 'A';
+    const floorNum = this.clavePiso(piso) ?? 1;
+    if (isEdA && floorNum === 1 && (raw.x > 7 || raw.y > 4)) {
+      const xMundo = Number(((raw.x - 22.74) * 0.51).toFixed(2));
+      const zMundo = Number(((raw.y - 6.15) * 0.51).toFixed(2));
+      return new BABYLON.Vector3(xMundo, 0.05, zMundo);
+    }
+    return raw;
+  }
+
   private getPisoFromLoc(loc: any): string {
     if (!loc) return 'Piso 1';
     const raw = loc.Piso ?? loc['Piso '] ?? loc.piso ?? loc['piso '] ?? loc.floor ?? loc.Floor ?? loc._coleccionPiso ?? loc._coleccion;
@@ -603,7 +620,7 @@ export class MapNavigationService {
       const last = coords[coords.length - 1];
       destCoord = new BABYLON.Vector3(last[0], last[1], last[2]);
     } else {
-      const docCoord = this.extractVec3(loc);
+      const docCoord = this.extractLocWorldVec3(loc, edificio, targetPiso);
       if (docCoord) {
         destCoord = new BABYLON.Vector3(docCoord.x, Math.max(docCoord.y, 0.05), docCoord.z);
       }
@@ -1039,7 +1056,7 @@ export class MapNavigationService {
       const last = coords[coords.length - 1];
       finalDestCoord = new BABYLON.Vector3(last[0], last[1], last[2]);
     } else {
-      const docCoord = this.extractVec3(loc);
+      const docCoord = this.extractLocWorldVec3(loc, targetBuilding, targetPiso);
       if (docCoord) {
         finalDestCoord = new BABYLON.Vector3(docCoord.x, Math.max(docCoord.y, 0.05), docCoord.z);
       }
@@ -1071,10 +1088,18 @@ export class MapNavigationService {
         const farHallway   = new BABYLON.Vector3(-0.10, currentY, 8.70);
         const midHallway   = new BABYLON.Vector3(-0.40, currentY, -0.30);
         rawLeg1.push(farHallway, midHallway, connectorPt);
+      } else if (pNumSource === '2') {
+        rawLeg1.push(
+          new BABYLON.Vector3(4.08, currentY, -3.15),
+          new BABYLON.Vector3(3.18, currentY, -1.90),
+          connectorPt
+        );
       } else {
-        const stairLanding = new BABYLON.Vector3(-0.49, currentY, -11.40);
-        const corridor     = new BABYLON.Vector3(-0.50, currentY, -3.15);
-        rawLeg1.push(stairLanding, corridor, connectorPt);
+        rawLeg1.push(
+          new BABYLON.Vector3(3.83, currentY, -2.60),
+          new BABYLON.Vector3(4.41, currentY, -1.64),
+          connectorPt
+        );
       }
     } else if (sourceBuilding === 'C') {
       const entranceC    = new BABYLON.Vector3(4.60, currentY, 10.00);
@@ -1115,14 +1140,26 @@ export class MapNavigationService {
 
       if (targetBuilding === 'B') {
         stairNameInTarget = 'Escalera Edificio B';
-        const entryB     = targetEntryPoint.clone();
-        const stairLandB = new BABYLON.Vector3(-0.49, intermediateY, -11.40);
+        const entryB = targetEntryPoint.clone();
         if (pNumTarget === '3') {
           const corridorB = new BABYLON.Vector3(-0.40, intermediateY, entryB.z);
+          const stairLandB = new BABYLON.Vector3(-0.49, intermediateY, -8.90);
           rawLeg2.push(entryB, corridorB, stairLandB);
+        } else if (pNumTarget === '2') {
+          rawLeg2.push(
+            entryB,
+            new BABYLON.Vector3(entryB.x, intermediateY, -1.90),
+            new BABYLON.Vector3(3.18, intermediateY, -1.90),
+            new BABYLON.Vector3(3.18, intermediateY, -2.85),
+            new BABYLON.Vector3(3.25, intermediateY, -3.18),
+            new BABYLON.Vector3(4.08, intermediateY, -3.15)
+          );
         } else {
-          const corridorB = new BABYLON.Vector3(-0.50, intermediateY, -3.15);
-          rawLeg2.push(entryB, corridorB, stairLandB);
+          rawLeg2.push(
+            entryB,
+            new BABYLON.Vector3(4.41, intermediateY, -1.64),
+            new BABYLON.Vector3(3.83, intermediateY, -2.60)
+          );
         }
       } else if (targetBuilding === 'C') {
         stairNameInTarget = 'Escalera Edificio C';
@@ -1157,11 +1194,30 @@ export class MapNavigationService {
       // Tramo 3: En el piso destino (targetPiso), desde la escalera a la sala
       const rawLeg3: BABYLON.Vector3[] = [];
       if (targetBuilding === 'B') {
-        const pLanding   = new BABYLON.Vector3(-0.49, targetY, -11.40);
-        const pThreshold = new BABYLON.Vector3(-0.50, targetY, -3.15);
-        const pCorridor  = new BABYLON.Vector3(-0.50, targetY, finalDestCoord.z);
-        const pDest      = new BABYLON.Vector3(finalDestCoord.x, targetY, finalDestCoord.z);
-        rawLeg3.push(pLanding, pThreshold, pCorridor, pDest);
+        const toFloorNum = this.clavePiso(targetPiso) ?? 2;
+        if (toFloorNum === 1) {
+          rawLeg3.push(
+            new BABYLON.Vector3(3.90, targetY, -2.60),
+            new BABYLON.Vector3(3.90, targetY, -1.30),
+            new BABYLON.Vector3(finalDestCoord.x, targetY, -1.30),
+            new BABYLON.Vector3(finalDestCoord.x, targetY, finalDestCoord.z)
+          );
+        } else if (toFloorNum === 2) {
+          rawLeg3.push(
+            new BABYLON.Vector3(4.08, targetY, -3.15),
+            new BABYLON.Vector3(3.25, targetY, -3.18),
+            new BABYLON.Vector3(3.18, targetY, -2.85),
+            new BABYLON.Vector3(3.18, targetY, -1.90),
+            new BABYLON.Vector3(finalDestCoord.x, targetY, -1.90),
+            new BABYLON.Vector3(finalDestCoord.x, targetY, finalDestCoord.z)
+          );
+        } else {
+          const pLanding   = new BABYLON.Vector3(-0.49, targetY, -8.90);
+          const pThreshold = new BABYLON.Vector3(-0.50, targetY, -3.15);
+          const pCorridor  = new BABYLON.Vector3(-0.50, targetY, finalDestCoord.z);
+          const pDest      = new BABYLON.Vector3(finalDestCoord.x, targetY, finalDestCoord.z);
+          rawLeg3.push(pLanding, pThreshold, pCorridor, pDest);
+        }
       } else if (targetBuilding === 'C') {
         const pLanding   = new BABYLON.Vector3(-2.20, targetY, 9.70);
         const pThreshold = new BABYLON.Vector3(-2.40, targetY, 8.00);
@@ -1733,6 +1789,15 @@ export class MapNavigationService {
       return found ? new BABYLON.Vector3(found.pos.x, floor1Y, found.pos.z) : null;
     };
 
+    if (bUpper === 'A') {
+      if (keyNorm.includes('conectoredificiob')) {
+        return {
+          accessLabel: 'ConectorEdificioB',
+          pos: findInteriorByKey('ConectorEdificioB') ?? new BABYLON.Vector3(11.65, floor1Y, 0.64)
+        };
+      }
+    }
+
     if (bUpper === 'B') {
       if (keyNorm.includes('entradapasillob')) {
         return {
@@ -2067,7 +2132,7 @@ export class MapNavigationService {
       const last = backendTargetRoute.coordinates[backendTargetRoute.coordinates.length - 1];
       finalDestCoord = new BABYLON.Vector3(last[0], last[1], last[2]);
     } else {
-      const docCoord = this.extractVec3(loc);
+      const docCoord = this.extractLocWorldVec3(loc, targetBuilding, targetPiso);
       if (docCoord) {
         finalDestCoord = docCoord.clone();
       }
@@ -2244,12 +2309,20 @@ export class MapNavigationService {
         leg3Points
       };
     } else {
-      const leg2Points = this.buildInteriorLegFromEntry(
+      let leg2Points = this.buildInteriorLegFromEntry(
         targetBuilding,
         'Piso 1',
         bestOption.interiorEntry.pos,
         finalDestCoord
       );
+      if (leg2Points.length < 2) {
+        const y1 = this.buildingRegistry.getFloorElevation('Piso 1', targetBuilding);
+        const approachOffset = finalDestCoord.z >= 0 ? -5.0 : 5.0;
+        leg2Points = this.cleanRoutePoints([
+          new BABYLON.Vector3(finalDestCoord.x, y1, finalDestCoord.z + approachOffset),
+          new BABYLON.Vector3(finalDestCoord.x, y1, finalDestCoord.z)
+        ]);
+      }
 
       return {
         coord: finalDestCoord,
@@ -2419,7 +2492,7 @@ export class MapNavigationService {
     }
 
     // Fallback de coordenadas de la locación
-    const docCoord = this.extractVec3(loc);
+    const docCoord = this.extractLocWorldVec3(loc, edificio, piso);
     const destination = (routePoints.length > 0 ? routePoints[routePoints.length - 1] : null)
       ?? (docCoord ? new BABYLON.Vector3(docCoord.x, Math.max(docCoord.y, 0.05), docCoord.z) : null)
       ?? meshPos;

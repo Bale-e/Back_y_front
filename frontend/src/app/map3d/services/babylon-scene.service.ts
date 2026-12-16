@@ -1957,6 +1957,7 @@ export class BabylonSceneService implements OnDestroy {
     this.clearBuildingHighlight();
     this.clearAccessPortals();
     this.clearDestinationMarker();
+    this.clearGuideArrows();
 
     // El modelo saliente se conserva vivo durante la animación
     const outgoingRoot = this.modelRoot;
@@ -2930,6 +2931,59 @@ export class BabylonSceneService implements OnDestroy {
     }
   }
 
+  public getActiveModelWorldBounds(padding = 0.04): { minX: number; maxX: number; minZ: number; maxZ: number } | null {
+    if (!this.modelRoot || this.modelRoot.isDisposed()) return null;
+    this.modelRoot.computeWorldMatrix(true);
+    const meshes = this.modelRoot.getChildMeshes(
+      false,
+      (m): m is BABYLON.AbstractMesh =>
+        m instanceof BABYLON.AbstractMesh && m.isVisible && m.visibility > 0 && m.getTotalVertices() > 0
+    );
+    if (meshes.length === 0) return null;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+
+    for (const m of meshes) {
+      m.computeWorldMatrix(true);
+      const bb = m.getBoundingInfo().boundingBox;
+      if (bb.minimumWorld.x < minX) minX = bb.minimumWorld.x;
+      if (bb.maximumWorld.x > maxX) maxX = bb.maximumWorld.x;
+      if (bb.minimumWorld.z < minZ) minZ = bb.minimumWorld.z;
+      if (bb.maximumWorld.z > maxZ) maxZ = bb.maximumWorld.z;
+    }
+
+    if (!isFinite(minX) || !isFinite(maxX) || !isFinite(minZ) || !isFinite(maxZ)) {
+      return null;
+    }
+
+    const spanX = maxX - minX;
+    const spanZ = maxZ - minZ;
+    const padX = Math.min(padding, Math.max(0, spanX * 0.05));
+    const padZ = Math.min(padding, Math.max(0, spanZ * 0.05));
+
+    return {
+      minX: minX + padX,
+      maxX: maxX - padX,
+      minZ: minZ + padZ,
+      maxZ: maxZ - padZ
+    };
+  }
+
+  private clampPointToBounds(
+    point: BABYLON.Vector3,
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null
+  ): BABYLON.Vector3 {
+    if (!bounds) return point.clone();
+    return new BABYLON.Vector3(
+      Math.max(bounds.minX, Math.min(bounds.maxX, point.x)),
+      point.y,
+      Math.max(bounds.minZ, Math.min(bounds.maxZ, point.z))
+    );
+  }
+
   public drawAnimatedRoute(
     points: BABYLON.Vector3[],
     clearExisting = true,
@@ -2961,20 +3015,31 @@ export class BabylonSceneService implements OnDestroy {
       const preserveIndividualY = !!options?.preserveIndividualY;
       const straightSegments = !!options?.straightSegments;
       const isSedeRoute = !!options?.isSedeRoute;
+      const modelBounds = this.getActiveModelWorldBounds(isSedeRoute ? 0.5 : 0.04);
 
       // Nivelar altura Y al suelo del pasillo (o conservar la altura de cada punto en rutas de la Sede)
       const corridorY = points[0].y;
       const leveledPoints: BABYLON.Vector3[] = points.map((p) =>
-        new BABYLON.Vector3(p.x, (preserveIndividualY ? p.y : corridorY) + 0.08, p.z)
+        this.clampPointToBounds(
+          new BABYLON.Vector3(p.x, (preserveIndividualY ? p.y : corridorY) + 0.08, p.z),
+          modelBounds
+        )
       );
 
       // Insertar punto de codo en L si son solo 2 puntos y suavizar curvas (salvo rutas rectas de Sede)
       const elbowPoints = straightSegments ? leveledPoints : this.insertElbowPoint(leveledPoints);
-      const worldPoints = straightSegments ? elbowPoints : this.smoothWaypoints(elbowPoints);
+      const rawWorldPoints = straightSegments ? elbowPoints : this.smoothWaypoints(elbowPoints);
+      const worldPoints = rawWorldPoints.map(p => this.clampPointToBounds(p, modelBounds));
       const totalSegments = worldPoints.length - 1;
 
-      // Configurar a Inacapito y la línea de ruta en el piso
-      const meshes = await this.inacapitoGuide.setupRoute(this.scene, worldPoints, isEntranceTransition, isSedeRoute);
+      // Configurar a Inacapito y la línea de ruta en el piso dentro de los límites del mapa
+      const meshes = await this.inacapitoGuide.setupRoute(
+        this.scene,
+        worldPoints,
+        isEntranceTransition,
+        isSedeRoute,
+        modelBounds
+      );
       this.guideArrowMeshes.push(...meshes);
       this.isFollowingInacapito = true;
       this.isUserInteracting = false;
@@ -3106,7 +3171,10 @@ export class BabylonSceneService implements OnDestroy {
     const marker = new BABYLON.TransformNode('destinationMarker', this.scene);
     // position ya viene en coordenadas mundo (world space) reales del 3D viewport.
     // Se asigna directamente sin emparentar a modelRoot para evitar rotaciones duplicadas.
-    marker.position = new BABYLON.Vector3(position.x, Math.max(position.y, 0.05), position.z);
+    const isSede = this.currentBuilding === 'S' || this.isSedeModelName(this.currentFloorModel, this.currentBuilding);
+    const bounds = this.getActiveModelWorldBounds(isSede ? 0.5 : 0.04);
+    const clampedPos = this.clampPointToBounds(position, bounds);
+    marker.position = new BABYLON.Vector3(clampedPos.x, Math.max(clampedPos.y, 0.05), clampedPos.z);
 
     const material = new BABYLON.StandardMaterial('destMat', this.scene);
     material.diffuseColor = new BABYLON.Color3(0.95, 0.05, 0.05);

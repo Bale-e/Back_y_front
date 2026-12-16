@@ -175,6 +175,10 @@ class CalcularRutaUseCase extends ICalcularRutaUseCase {
       }
     }
 
+    // 3. Determinar el piso objetivo efectivo antes de cualquier diagnóstico
+    const targetFloor = destLocPiso || (options.piso ? options.piso.toString().trim().toLowerCase().replace(/\s+/g, '') : '');
+    const targetEdificio = destLocEdificio || normEd(options.edificio);
+
     if (!destPos) {
       console.warn(`[CalcularRutaUseCase Diagnostic] ⚠️ DATOS FALTANTES EN FIRESTORE:
   • Destino: '${destino}'
@@ -184,10 +188,6 @@ class CalcularRutaUseCase extends ICalcularRutaUseCase {
   • Efecto: No se puede calcular la ruta hasta que la sala tenga coordenadas asignadas.`);
       return null;
     }
-
-    // 3. Determinar el piso objetivo efectivo
-    const targetFloor = destLocPiso || (options.piso ? options.piso.toString().trim().toLowerCase().replace(/\s+/g, '') : '');
-    const targetEdificio = destLocEdificio || normEd(options.edificio);
 
     // 4. Seleccionar endPath según el piso objetivo
     if (!endPath) {
@@ -272,7 +272,19 @@ class CalcularRutaUseCase extends ICalcularRutaUseCase {
             ],
           };
         } else {
-          endPath = allPaths[0];
+          const floorNum = targetFloor.replace(/\D/g, '') || '1';
+          const targetY = floorNum === '3' ? 0.86 : (floorNum === '2' ? 0.41 : 0.05);
+          endPath = {
+            id: `NavPathEdificio${(targetEdificio || 'X').toUpperCase()}-Piso${floorNum}`,
+            edificio: (targetEdificio || '').toUpperCase(),
+            piso: `Piso ${floorNum}`,
+            Accesos: {
+              EntradaPrincipal: { x: 0, y: targetY, z: 0 },
+            },
+            Giros: [
+              { x: 0, y: targetY, z: 0 },
+            ],
+          };
         }
       }
     }

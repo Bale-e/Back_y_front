@@ -56,31 +56,53 @@ export class NavegacionApiService {
     const all = await this.getNavigationPaths();
     const pisoNum = piso.toString().replace(/\D/g, '');
     const pisoNormalizado = piso.toString().trim().toLowerCase().replace(/\s+/g, '');
-    const edificioNormalizado = edificio ? edificio.trim().toLowerCase().replace(/edificio/g, '') : '';
+    const edificioNormalizado = edificio
+      ? edificio.trim().toLowerCase().replace(/^edificio\s*/i, '').replace(/\s+/g, '')
+      : '';
+    const wantsSede =
+      edificioNormalizado === 's' ||
+      pisoNormalizado.includes('sede') ||
+      pisoNormalizado.includes('campus');
 
     return all.filter((doc: any) => {
-      const docId = (doc.id || '').toLowerCase();
-      // 1. Coincidencia por ID de documento (ej: 'NavPathEdificioB-Piso3')
-      if (docId && edificioNormalizado && pisoNum) {
-        if (
-          docId.includes(`edificio${edificioNormalizado}`) &&
-          (docId.includes(`piso${pisoNum}`) || docId.includes(`piso ${pisoNum}`))
-        ) {
-          return true;
-        }
-      }
+      const docId = (doc.id || '').toString().trim().toLowerCase();
+      const rawPiso = (doc.Piso ?? doc['Piso '] ?? doc.piso ?? '').toString().trim().toLowerCase().replace(/\s+/g, '');
+      const rawEd = (doc.Edificio ?? doc.edificio ?? '').toString().trim().toLowerCase().replace(/^edificio\s*/i, '').replace(/\s+/g, '');
 
-      // 2. Coincidencia por campos internos
-      const p = (doc.Piso ?? doc['Piso '] ?? doc.piso ?? '').toString().trim().toLowerCase().replace(/\s+/g, '');
-      if (pisoNormalizado && p && !p.includes(pisoNormalizado) && !pisoNormalizado.includes(p)) {
+      const isSedeDoc =
+        docId.endsWith('-sede') ||
+        docId.includes('edificios-sede') ||
+        rawPiso.includes('sede') ||
+        rawPiso.includes('campus');
+
+      if (!wantsSede && isSedeDoc) {
         return false;
       }
+
+      const idEdMatch = docId.match(/edificio([a-z0-9]+)/i);
+      const docEd = rawEd || (idEdMatch ? idEdMatch[1].toLowerCase() : '');
+
+      const idPisoMatch = docId.match(/piso\s*(-?\d+)/i);
+      const docPiso = rawPiso || (idPisoMatch ? `piso${idPisoMatch[1]}` : (docId.includes('entrepiso') ? 'entrepiso' : ''));
+      const docPisoNum = docPiso.replace(/[^\d-]/g, '');
+
       if (edificioNormalizado) {
-        const ed = (doc.Edificio ?? doc.edificio ?? '').toString().trim().toLowerCase().replace(/edificio/g, '');
-        if (ed && !ed.includes(edificioNormalizado) && !edificioNormalizado.includes(ed)) {
+        if (edificioNormalizado === 's') {
+          if (!isSedeDoc && docEd !== 's') return false;
+        } else if (!docEd || docEd !== edificioNormalizado) {
           return false;
         }
       }
+
+      if (pisoNormalizado && !wantsSede) {
+        if (!docPiso) return false;
+        if (pisoNum && docPisoNum) {
+          if (docPisoNum !== pisoNum) return false;
+        } else if (!docPiso.includes(pisoNormalizado) && !pisoNormalizado.includes(docPiso)) {
+          return false;
+        }
+      }
+
       return true;
     });
   }
