@@ -408,3 +408,48 @@ html, body {
   color: #555;
   margin: 0;
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+//  ADAPTACIÓN A CELULAR (extra: no modifica la vista de computador)
+// ══════════════════════════════════════════════════════════════════════════
+@media (max-width: 600px) {
+  // Evita que el celular agrande el texto solo al girar la pantalla
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  // Evita que al arrastrar el mapa se recargue la página (gesto de "jalar hacia abajo")
+  html, body {
+    overscroll-behavior: none;
+  }
+
+  // Botón hamburguesa: arriba a la derecha, al lado de la barra de búsqueda
+  // (en el medio de la pantalla chocaba con la brújula en celulares de poca altura)
+  .hamburger-menu-btn {
+    top: 22px;
+    right: 8px;
+    width: 44px;
+    height: 44px;
+    gap: 5px;
+    padding: 6px;
+    border-radius: 14px;
+  }
+
+  .hamburger-menu-btn span {
+    width: 20px;
+  }
+
+  // La barra de búsqueda tenía un ancho mínimo de 260px y se salía de la pantalla
+  .search-input {
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+// Pantallas táctiles: el efecto "hover" no debe quedarse pegado al tocar
+@media (hover: none) {
+  .hamburger-menu-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+}

@@ -100,3 +100,48 @@
     }
   }
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+//  ADAPTACIÓN A CELULAR (extra: no modifica la vista de computador)
+// ══════════════════════════════════════════════════════════════════════════
+@media (max-width: 600px) {
+  // La barra ocupa el ancho de la pantalla, dejando 60px libres a la derecha
+  // para el botón hamburguesa (que en celular va arriba a la derecha)
+  .view-banner {
+    top: 8px;
+    left: 8px;
+    right: 60px;
+    min-width: 0;
+    max-width: none;
+    padding: 8px 10px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+
+  .search-input {
+    font-size: 16px; // evita que el iPhone haga zoom automático al escribir
+    padding: 10px 40px 10px 12px;
+  }
+
+  // Botón ✕ más grande para tocar con el dedo
+  .clear-btn {
+    right: 4px;
+    padding: 8px 10px;
+    font-size: 1.1rem;
+  }
+
+  .search-status {
+    font-size: 0.78rem;
+  }
+
+  .search-suggestions {
+    max-height: 35vh;
+    max-height: 35dvh;
+    overscroll-behavior: contain;
+
+    .suggestion-item {
+      padding: 13px 14px;
+      font-size: 0.95rem;
+    }
+  }
+}

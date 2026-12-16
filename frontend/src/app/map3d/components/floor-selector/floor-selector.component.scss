@@ -100,3 +100,31 @@
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+//  ADAPTACIÓN A CELULAR (extra: no modifica la vista de computador)
+// ══════════════════════════════════════════════════════════════════════════
+@media (max-width: 600px) {
+  .floor-action__dialog {
+    max-width: calc(100vw - 40px);
+  }
+
+  // Botones del diálogo de pisos: altura cómoda para tocar con el dedo
+  .floor-action__dialog-buttons button {
+    min-height: 44px;
+    font-size: 0.95rem;
+  }
+
+  .floor-action__dialog-close {
+    padding: 8px 14px;
+    font-size: 0.9rem;
+  }
+}
+
+// Pantallas táctiles: el efecto "hover" no debe quedarse pegado al tocar
+@media (hover: none) {
+  .floor-action__button:hover {
+    transform: none;
+    box-shadow: 0 8px 20px rgba(255, 85, 0, 0.4);
+  }
+}

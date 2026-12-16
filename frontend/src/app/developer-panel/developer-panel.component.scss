@@ -697,3 +697,107 @@
     transform: scale(1);
   }
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+//  ADAPTACIÓN A CELULAR (extra: no modifica la vista de computador)
+// ══════════════════════════════════════════════════════════════════════════
+@media (max-width: 640px) {
+  // En celular 100vh incluye la barra del navegador y corta el panel por abajo
+  .dev-panel {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .dev-panel__header {
+    padding: calc(0.9rem + env(safe-area-inset-top, 0px)) 1rem 0.9rem;
+  }
+
+  // Botón ✕ más grande para tocar con el dedo
+  .dev-btn-close {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+  }
+
+  .dev-tabs {
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .dev-body {
+    padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+    gap: 1.1rem;
+    overscroll-behavior: contain;
+  }
+
+  .dev-profile-card {
+    padding: 1.1rem;
+    gap: 1rem;
+  }
+
+  // Botones de redes sociales: más grandes y que bajen de línea si no caben
+  .dev-profile-info {
+    .dev-social-links {
+      flex-wrap: wrap;
+
+      .dev-social-btn {
+        padding: 0.5rem 0.9rem;
+        font-size: 0.8rem;
+      }
+    }
+  }
+
+  .dev-lightbox {
+    padding: 1rem;
+
+    &__content {
+      max-height: 85vh;
+      max-height: 85dvh;
+    }
+
+    &__img {
+      max-height: 85vh;
+      max-height: 85dvh;
+    }
+
+    &__close {
+      width: 44px;
+      height: 44px;
+    }
+  }
+}
+
+@media (max-width: 520px) {
+  .dev-buildings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+// Pantallas táctiles: el efecto "hover" no debe quedarse pegado al tocar
+@media (hover: none) {
+  .dev-fab:hover {
+    transform: none;
+    box-shadow: 0 8px 20px rgba(124, 58, 237, 0.4);
+  }
+
+  .dev-btn-close:hover {
+    transform: none;
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: #94a3b8;
+  }
+
+  .dev-building-card:hover {
+    transform: none;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .dev-panel__header .dev-mascot-avatar:hover {
+    transform: none;
+    box-shadow: 0 6px 18px rgba(245, 130, 32, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+}

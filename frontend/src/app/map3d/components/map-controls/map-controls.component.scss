@@ -40,3 +40,22 @@
     font-size: 1rem;
   }
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+//  ADAPTACIÓN A CELULAR (extra: no modifica la vista de computador)
+// ══════════════════════════════════════════════════════════════════════════
+
+// Pantallas táctiles: el color naranja del "hover" no debe quedarse pegado al tocar.
+// Se mantiene el naranja solo mientras el dedo está presionando el botón.
+@media (hover: none) {
+  .zoom-btn:hover:not(:disabled) {
+    background: rgba(18, 24, 38, 0.85);
+    border-color: rgba(255, 255, 255, 0.15);
+    transform: none;
+  }
+
+  .zoom-btn:active:not(:disabled) {
+    background: #ff7a00;
+    border-color: #ff7a00;
+  }
+}

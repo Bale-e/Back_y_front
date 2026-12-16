@@ -131,3 +131,57 @@
     transform: translateY(0);
   }
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+//  ADAPTACIÓN A CELULAR (extra: no modifica la vista de computador)
+// ══════════════════════════════════════════════════════════════════════════
+@media (max-width: 600px) {
+  // La tarjeta pasa a ser un panel que ocupa el ancho, pegado abajo
+  .loc-card {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    bottom: 8px;
+    padding: 14px;
+    border-radius: 18px;
+    max-height: 45vh;
+    max-height: 45dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+
+    // Entra desde abajo en vez de desde la izquierda
+    transform: translateY(24px) scale(0.97);
+
+    &.open {
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .loc-card__name {
+    font-size: 1.05rem;
+  }
+
+  // Botón ✕ más grande para tocar con el dedo
+  .loc-card__close {
+    padding: 8px 10px;
+    font-size: 1.2rem;
+  }
+
+  .loc-card__desc {
+    font-size: 0.85rem;
+  }
+
+  // Botón "Cómo llegar": altura cómoda para el dedo
+  .loc-card__nav-btn {
+    min-height: 48px;
+    font-size: 0.95rem;
+  }
+}
+
+// Pantallas táctiles: el efecto "hover" no debe quedarse pegado al tocar
+@media (hover: none) {
+  .loc-card__nav-btn:hover {
+    transform: none;
+    box-shadow: 0 4px 16px rgba(255, 100, 0, 0.35);
+  }
+}
