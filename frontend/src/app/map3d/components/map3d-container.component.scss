@@ -1476,3 +1476,29 @@
     height: 100dvh; // sin el -64px: no hay cabecera y ese margen dejaba la franja negra
   }
 }
+// ── Celular: sin tarjetas paso a paso, solo las flechas para continuar la ruta ──
+@media (max-width: 600px) {
+  .nav-steps-header,
+  .nav-step-card {
+    display: none;
+  }
+
+  // El panel ya no tapa el mapa: solo el indicador de etapas y las flechas reciben toques,
+  // así el pellizco y el giro funcionan también por esa zona
+  .nav-steps-panel {
+    max-height: none;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .nav-route-stepper,
+  .nav-step-controls {
+    pointer-events: auto;
+  }
+
+  // Flechas compactas y centradas
+  .nav-step-controls {
+    align-self: center;
+    width: min(100%, 300px);
+  }
+}

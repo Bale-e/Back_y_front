@@ -1613,7 +1613,10 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     const prev = this.currentRouteSegment - 1;
     this.babylonSceneService.showRouteStep(prev, total, this.activeSegmentCb);
   }
-
+ /** Total real de tramos de la ruta en pantalla: el mismo que usan las flechas, así el contador nunca se pasa. */
+  public get routeSegmentTotal(): number {
+    return Math.max(this.babylonSceneService.getRouteSegmentCount(), this.currentRouteSegment + 1);
+  }
   /** Indica si hay un paso anterior al que retroceder */
   public get canNavPrev(): boolean {
     if (this.navPendingFloorTransition) return false;

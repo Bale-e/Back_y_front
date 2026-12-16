@@ -1003,3 +1003,8 @@ $panel-width-sm:  calc(100vw - 24px);
     transform: none;
   }
 }
+// Los elementos de cada vista nunca se encogen: si no caben (teclado abierto, pantalla baja),
+// la vista hace scroll en vez de recortar el buscador o los chips de edificio.
+.nd-view > * {
+  flex-shrink: 0;
+}

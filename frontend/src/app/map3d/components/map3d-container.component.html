@@ -90,7 +90,7 @@
         >&#8592;</button>
 
         <span class="nav-step-counter" *ngIf="!navPendingFloorTransition">
-          {{ currentRouteSegment + 1 }} / {{ navSteps.length }}
+          {{ currentRouteSegment + 1 }} / {{ routeSegmentTotal }}
         </span>
         <span class="nav-floor-label" *ngIf="navPendingFloorTransition">
           {{ navPendingFloorLabel }}
