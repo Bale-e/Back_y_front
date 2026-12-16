@@ -1,0 +1,68 @@
+%%{init: {
+  'theme': 'base',
+  'themeVariables': {
+    'primaryColor': '#eff6ff',
+    'primaryTextColor': '#0f172a',
+    'primaryBorderColor': '#2563eb',
+    'lineColor': '#475569',
+    'secondaryColor': '#f0fdf4',
+    'tertiaryColor': '#fefce8',
+    'background': '#ffffff',
+    'mainBkg': '#ffffff',
+    'fontFamily': 'Segoe UI, Arial, sans-serif',
+    'fontSize': '12px'
+  }
+}}%%
+erDiagram
+
+    EDIFICIOS ||--|{ PISOS_DETALLE : "define en arreglo"
+    EDIFICIOS ||--o{ LOCACIONES : "agrupa en subcolecciones"
+    EDIFICIOS ||--o{ NAVIGATION_PATHS : "posee grafos por piso"
+
+    EDIFICIOS {
+        string edificioId PK "ID documento (ej. EdificioA)"
+        string Nombre "Nombre institucional validado"
+        string descripcion "Descripción y facultades"
+        map Coordenadas "Coordenada ancla global (x, y, z)"
+        array Pisos "Arreglo embebido de especificaciones de piso"
+    }
+
+    PISOS_DETALLE {
+        number numero "Nivel numérico (admite 1.5 Entrepiso)"
+        string label "Etiqueta visual (Piso 1, Entrepiso, etc.)"
+        string modelFile "Archivo 3D Wavefront (Edificio G - Entrepiso.obj)"
+        string modelDir "Ruta relativa de assets (/assets/3d-models/...)"
+        number elevation "Offset vertical en escena (ej. 0.25 / 0.41)"
+    }
+
+    LOCACIONES {
+        string locacionId PK "ID documento de sala o servicio"
+        string Nombre "Nombre de la sala (validado regex TEXTO_SEGURO)"
+        string descripcion "Descripción de uso académico / administrativo"
+        string Tipo "Categoría: sala, laboratorio, baño, escalera"
+        any Piso "Nivel: 1, 1.5 (Entrepiso), 2, 3, -1"
+        number Cuerpo "Bloque o cuerpo estructural"
+        string edificioId FK "Desnormalizado para Collection Group"
+        string edificioNombre "Desnormalizado para búsquedas globales"
+        boolean disponible "Disponibilidad operativa del recinto"
+        map Coordenadas_3D "Posición cartesiana exacta (x, y, z)"
+    }
+
+    NAVIGATION_PATHS {
+        string pathId PK "ID documento (ej. NavPathEdificioA-Piso1)"
+        string Edificio FK "Referencia al edificio padre"
+        any Piso "Nivel del piso correspondiente"
+        map Accesos "Diccionario: nombreRecinto a Point3D"
+        array Giros "Lista de nodos de giros y bifurcaciones en pasillo"
+        map Conexiones "Diccionario de adyacencias bidireccionales y aristas"
+    }
+
+    RUTAS_LEGACY {
+        string rutaId PK "ID estático precalculado (contingencia OWASP API9)"
+        string startName "Nombre de punto de origen"
+        string endName "Nombre de destino"
+        string startPathId "ID de segmento inicial"
+        string endPathId "ID de segmento final"
+        array coordinates "Lista secuencial cruda de puntos [x, y, z]"
+        number distance "Distancia métrica total"
+    }

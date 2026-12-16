@@ -42,8 +42,10 @@ export class BabylonSceneService implements OnDestroy {
   private baseRadius = 210;
   private zoomTime = 0;
 
-  // Zoom in y enfoque de edificios en la Sede
-  private buildingFocusAnimId = 0;
+  // Zoom in y enfoque de edificios en la Sede + control unificado de animaciones de cámara
+  private cameraAnimId = 0;
+  private activeTransitionId = 0;
+  private isCameraTransitioning = false;
   private currentFocusedBuilding: BuildingId | null = null;
   private readonly defaultSedeTarget = new BABYLON.Vector3(0, 0, 0);
   private readonly defaultSedeRadius = 210;
@@ -109,9 +111,12 @@ export class BabylonSceneService implements OnDestroy {
 
     this.scene.onPointerDown = (evt, pickResult) => {
       if (evt.button === 0) {
-        this.processCoordinatePick(pickResult, this.scene?.pointerX, this.scene?.pointerY, true);
+        const validPick = (pickResult?.hit && pickResult.pickedMesh && pickResult.pickedMesh.name !== 'skyBox')
+          ? pickResult
+          : this.scene?.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.isVisible && m.name !== 'skyBox');
+        this.processCoordinatePick(validPick, this.scene?.pointerX, this.scene?.pointerY, true);
 
-        const pickedMesh = pickResult?.pickedMesh || (this.scene?.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.isVisible && m.name !== 'skyBox')?.pickedMesh);
+        const pickedMesh = validPick?.pickedMesh;
         const isSede = this.currentBuilding === 'S' || this.isSedeModelName(this.currentFloorModel, this.currentBuilding);
         const building = isSede && pickedMesh ? this.identifyBuildingFromMesh(pickedMesh.name, pickedMesh) : null;
 
@@ -123,7 +128,7 @@ export class BabylonSceneService implements OnDestroy {
         }
 
         if (onMeshClicked && pickedMesh) {
-          onMeshClicked(pickedMesh.name, pickResult || (this.scene?.pick(this.scene.pointerX, this.scene.pointerY) as any));
+          onMeshClicked(pickedMesh.name, validPick || (this.scene?.pick(this.scene.pointerX, this.scene.pointerY) as any));
         }
       } else {
         this.registerUserInteraction();
@@ -155,6 +160,8 @@ export class BabylonSceneService implements OnDestroy {
 
     this.ngZone.runOutsideAngular(() => {
       this.engine?.runRenderLoop(() => {
+        this.followInacapitoInRenderLoop();
+        this.clampCameraAboveGround();
         this.scene?.render();
         this.updateScreenMarkers();
         this.handleAutoRotation();
@@ -179,7 +186,8 @@ export class BabylonSceneService implements OnDestroy {
       this.scene
     );
     this.camera.lowerRadiusLimit = 2;
-    this.camera.upperRadiusLimit = 350;
+    this.camera.upperRadiusLimit = 420;
+    this.applyCameraLimits();
     this.baseRadius = initialRadius;
     this.camera.attachControl(canvas, true);
 
@@ -193,7 +201,155 @@ export class BabylonSceneService implements OnDestroy {
     canvas.addEventListener('touchmove', onInteraction, { passive: true });
   }
 
+  private isFollowingInacapito = false;
+  private readonly navigationFollowRadius = 16;
+
+  private followInacapitoInRenderLoop(): void {
+    if (!this.isFollowingInacapito || this.isCameraTransitioning || this.isUserInteracting || !this.camera) return;
+    const pos = this.inacapitoGuide.getCurrentPosition();
+    if (!pos) return;
+
+    const isSede = this.currentBuilding === 'S' || this.isSedeModelName(this.currentFloorModel, this.currentBuilding);
+    const dir = this.inacapitoGuide.getWalkDirection();
+    const lookAhead = dir ? dir.scale(isSede ? 4.0 : 2.0) : BABYLON.Vector3.Zero();
+    const desiredTarget = new BABYLON.Vector3(pos.x + lookAhead.x, Math.max(0, pos.y + (isSede ? 1.0 : 0.5)), pos.z + lookAhead.z);
+    this.camera.target = BABYLON.Vector3.Lerp(this.camera.target, desiredTarget, 0.08);
+
+    if (dir && dir.lengthSquared() > 0.0001) {
+      const desiredAlpha = Math.atan2(-dir.z, -dir.x);
+      const twoPi = Math.PI * 2;
+      let diffAlpha = (desiredAlpha - this.camera.alpha) % twoPi;
+      if (diffAlpha > Math.PI) diffAlpha -= twoPi;
+      if (diffAlpha < -Math.PI) diffAlpha += twoPi;
+      this.camera.alpha += diffAlpha * 0.07;
+    }
+
+    const desiredBeta = isSede ? 1.12 : 1.05;
+    this.camera.beta += (desiredBeta - this.camera.beta) * 0.06;
+
+    const targetFollowRadius = isSede ? 42 : this.navigationFollowRadius;
+    const diffRadius = targetFollowRadius - this.camera.radius;
+    if (Math.abs(diffRadius) > 0.05) {
+      this.camera.radius += diffRadius * 0.06;
+      this.baseRadius = this.camera.radius;
+    }
+  }
+
+  private readonly preventCameraBelowGround = true;
+  private readonly minCameraBeta = 0.08;
+  private readonly maxCameraBeta = Math.PI / 2 - 0.16;
+
+  private applyCameraLimits(): void {
+    if (!this.camera) return;
+    if (!this.preventCameraBelowGround) {
+      this.camera.lowerBetaLimit = 0.01;
+      this.camera.upperBetaLimit = Math.PI - 0.01;
+      return;
+    }
+    this.camera.lowerBetaLimit = this.minCameraBeta;
+    this.camera.upperBetaLimit = this.maxCameraBeta;
+  }
+
+  private clampCameraAboveGround(): void {
+    if (!this.preventCameraBelowGround || !this.camera) return;
+    if (this.camera.upperBetaLimit !== this.maxCameraBeta || this.camera.lowerBetaLimit !== this.minCameraBeta) {
+      this.applyCameraLimits();
+    }
+    if (this.camera.target.y < 0) {
+      this.camera.target.y = 0;
+    }
+    if (this.camera.beta > this.maxCameraBeta) {
+      this.camera.beta = this.maxCameraBeta;
+      this.camera.inertialBetaOffset = 0;
+    }
+  }
+
+  private shortestAngleDelta(from: number, to: number): number {
+    const twoPi = Math.PI * 2;
+    let diff = ((to - from) % twoPi + twoPi) % twoPi;
+    if (diff > Math.PI) diff -= twoPi;
+    return diff;
+  }
+
+  private normalizeAngle(angle: number): number {
+    const twoPi = Math.PI * 2;
+    let a = ((angle % twoPi) + twoPi) % twoPi;
+    if (a > Math.PI) a -= twoPi;
+    return a;
+  }
+
+  private clearCameraInertia(): void {
+    if (!this.camera) return;
+    this.camera.inertialAlphaOffset = 0;
+    this.camera.inertialBetaOffset = 0;
+    this.camera.inertialRadiusOffset = 0;
+    this.camera.inertialPanningX = 0;
+    this.camera.inertialPanningY = 0;
+  }
+
+  private beginCameraAnimation(lockTransition = false): number {
+    const animId = ++this.cameraAnimId;
+    this.clearCameraInertia();
+    this.cancelUserInteraction();
+    if (lockTransition) {
+      this.isCameraTransitioning = true;
+      this.isFollowingInacapito = false;
+    }
+    return animId;
+  }
+
+  private runSceneAnimation(
+    animId: number,
+    durationMs: number,
+    onFrame: (progress: number) => void,
+    onDone?: (completed: boolean) => void
+  ): Promise<boolean> {
+    if (!this.scene || durationMs <= 0) {
+      onFrame(1);
+      onDone?.(true);
+      return Promise.resolve(true);
+    }
+
+    return new Promise<boolean>((resolve) => {
+      const startTime = performance.now();
+      let finished = false;
+      let obs: BABYLON.Nullable<BABYLON.Observer<BABYLON.Scene>> = null;
+
+      const finish = (completed: boolean) => {
+        if (finished) return;
+        finished = true;
+        if (this.scene && obs) {
+          this.scene.onBeforeRenderObservable.remove(obs);
+          obs = null;
+        }
+        onDone?.(completed);
+        resolve(completed);
+      };
+
+      obs = this.scene!.onBeforeRenderObservable.add(() => {
+        if (animId !== this.cameraAnimId || !this.scene) {
+          finish(false);
+          return;
+        }
+        if (this.isCameraTransitioning) {
+          this.clearCameraInertia();
+        }
+        const elapsed = performance.now() - startTime;
+        const progress = Math.min(elapsed / durationMs, 1);
+        onFrame(progress);
+        if (progress >= 1) {
+          finish(true);
+        }
+      });
+    });
+  }
+
   public registerUserInteraction(): void {
+    if (this.isCameraTransitioning) {
+      return;
+    }
+    // Si el usuario toma el control manualmente, cancelar animaciones de enfoque previas
+    this.cameraAnimId++;
     this.isUserInteracting = true;
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
@@ -216,17 +372,11 @@ export class BabylonSceneService implements OnDestroy {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
     }
-    if (this.camera) {
-      this.camera.inertialAlphaOffset = 0;
-      this.camera.inertialBetaOffset = 0;
-      this.camera.inertialRadiusOffset = 0;
-      this.camera.inertialPanningX = 0;
-      this.camera.inertialPanningY = 0;
-    }
+    this.clearCameraInertia();
   }
 
   private handleAutoRotation(): void {
-    if (!this.camera || !this.isAutoRotateEnabled) return;
+    if (!this.camera || !this.isAutoRotateEnabled || this.isFollowingInacapito || this.isCameraTransitioning) return;
 
     const isSede =
       this.currentBuilding === 'S' ||
@@ -256,7 +406,7 @@ export class BabylonSceneService implements OnDestroy {
     const zoomOscillation = Math.sin(this.zoomTime * 0.7) * 2.5;
 
     const minR = this.camera.lowerRadiusLimit ?? 5;
-    const maxR = this.camera.upperRadiusLimit ?? 350;
+    const maxR = this.camera.upperRadiusLimit ?? 420;
     this.camera.radius = Math.max(minR, Math.min(maxR, this.baseRadius + zoomOscillation));
   }
 
@@ -285,7 +435,8 @@ export class BabylonSceneService implements OnDestroy {
 
   private setupSkybox(): void {
     if (!this.scene) return;
-    const skybox = BABYLON.MeshBuilder.CreateBox('skyBox', { size: 1000.0 }, this.scene);
+    const skybox = BABYLON.MeshBuilder.CreateBox('skyBox', { size: 1400.0 }, this.scene);
+    skybox.isPickable = false;
     const skyboxMaterial = new BABYLON.StandardMaterial('skyBoxMat', this.scene);
     skyboxMaterial.backFaceCulling = false;
     skyboxMaterial.diffuseColor = new BABYLON.Color3(0.55, 0.62, 0.70);
@@ -294,9 +445,51 @@ export class BabylonSceneService implements OnDestroy {
     skybox.material = skyboxMaterial;
   }
 
-    /**
-   * Genera el entorno cartográfico y arquitectónico 3D alrededor de la Sede INACAP
-   * (calles vectoriales, aceras, áreas verdes, señalética urbana y volúmenes 3D contextuales con paralaje).
+  private readonly urbanWorldBounds = {
+    minX: -280,
+    maxX: 280,
+    minZ: -240,
+    maxZ: 320,
+  };
+
+  private getUrbanTreePositions(): Array<{ x: number; z: number; d?: number; h?: number }> {
+    return [
+      // Alameda frontal norte de Calle Bravo de Saravia (Z = -97, dejando despejado el acceso X ∈ [-6, +22])
+      { x: -56, z: -97, d: 3.0 }, { x: -42, z: -97, d: 2.9 }, { x: -28, z: -97, d: 3.0 }, { x: -14, z: -97, d: 2.8 },
+      { x:  28, z: -97, d: 2.9 }, { x:  42, z: -97, d: 3.0 }, { x:  56, z: -97, d: 3.0 },
+      // Arbolado vereda sur de Bravo de Saravia (Z = -125)
+      { x: -120, z: -125, d: 2.8 }, { x: -85, z: -125, d: 3.0 }, { x: -50, z: -125, d: 2.8 },
+      { x:  -15, z: -125, d: 2.9 }, { x:  25, z: -125, d: 2.9 }, { x:  60, z: -125, d: 3.0 },
+      { x:  105, z: -125, d: 2.8 }, { x: 145, z: -125, d: 3.0 },
+      // Perímetro poniente campus (junto a pasaje industrial poniente, X = -63)
+      { x: -63, z: -80, d: 2.8 }, { x: -63, z: -50, d: 3.0 }, { x: -63, z: -20, d: 2.9 },
+      { x: -63, z:  10, d: 3.1 }, { x: -63, z:  40, d: 2.8 }, { x: -63, z:  70, d: 3.0 },
+      { x: -63, z:  98, d: 2.9 },
+      // Perímetro oriente campus (jardín oriente hacia sector industrial / Dorsal, X = +63)
+      { x:  63, z: -80, d: 2.9 }, { x:  63, z: -50, d: 3.0 }, { x:  63, z: -15, d: 2.9 },
+      { x:  63, z:  20, d: 3.1 }, { x:  63, z:  55, d: 2.8 }, { x:  63, z:  90, d: 3.0 },
+      // Borde norte campus detrás de Edificio M (Z = +112)
+      { x: -46, z: 112, d: 2.9 }, { x: -24, z: 112, d: 3.1 }, { x: 0, z: 112, d: 3.0 },
+      { x:  24, z: 112, d: 3.1 }, { x:  46, z: 112, d: 2.9 },
+      // Bandejón central arbolado Av. Dorsal (X = +199)
+      { x: 199, z: -90, d: 3.2, h: 2.7 }, { x: 199, z: -55, d: 3.1, h: 2.7 },
+      { x: 199, z: -20, d: 3.2, h: 2.7 }, { x: 199, z:  15, d: 3.0, h: 2.7 },
+      { x: 199, z:  50, d: 3.2, h: 2.7 }, { x: 199, z:  85, d: 3.1, h: 2.7 },
+      { x: 199, z: 120, d: 3.2, h: 2.7 }, { x: 199, z: 155, d: 3.0, h: 2.7 },
+      { x: 199, z: 190, d: 3.2, h: 2.7 },
+      // Arbolado de Calle Alberto Pepper (extremo norte, Z = +224 y Z = +252)
+      { x: -120, z: 224, d: 2.7 }, { x: -60, z: 224, d: 2.8 }, { x: 0, z: 224, d: 2.8 },
+      { x:   60, z: 224, d: 2.8 }, { x: 120, z: 224, d: 2.7 },
+      { x:  -90, z: 252, d: 2.8 }, { x: -30, z: 252, d: 2.7 }, { x: 30, z: 252, d: 2.8 }, { x: 90, z: 252, d: 2.7 },
+    ];
+  }
+
+  /**
+   * Genera el entorno cartográfico y arquitectónico 3D real alrededor de INACAP Sede Renca:
+   * - Frente (-Z): Calle Bravo de Saravia #2980 (acceso principal)
+   * - Fondo (+Z, tras franja industrial): Calle Alberto Pepper
+   * - Derecha (+X, tras fábricas/galpones): Av. Dorsal
+   * - Izquierda (-X): sector de fábricas, galpones industriales y edificios varios
    */
   private setupUrbanContext(): void {
     if (!this.scene) return;
@@ -313,12 +506,8 @@ export class BabylonSceneService implements OnDestroy {
     const root = new BABYLON.TransformNode('urbanContextRoot', this.scene);
     this.urbanContextRoot = root;
 
-    // 1. Plano de suelo cartográfico perimetral con vano geométrico real (sin malla bajo el modelo)
-    // El vano físico en el centro garantiza que bajo el campus no exista ningún polígono, evitando
-    // bases celestes u opacas y dejando el suelo bajo el modelo 100% transparente para ver el piso -1.
     const ground = this.createCartoGroundWithHole(root);
 
-    // Crear DynamicTexture 2048x2048 para dibujo nítido de pavimento gris, calles, veredas y señalética
     const texSize = 2048;
     const dt = new BABYLON.DynamicTexture('cartoDT', { width: texSize, height: texSize }, this.scene, false);
     dt.wrapU = BABYLON.Texture.CLAMP_ADDRESSMODE;
@@ -339,31 +528,25 @@ export class BabylonSceneService implements OnDestroy {
     this.cartoGround = ground;
     this.cartoTexture = dt;
 
-    // 2. Volúmenes 3D contextuales (edificios vecinos y árboles estilizados con paralaje)
     this.buildContextual3DEnvironment(root);
   }
 
   /**
-   * Construye la malla del suelo exterior con un vano/apertura física reservada exclusivamente
-   * para el patio inglés subterráneo (Piso -1) en [-4, 44] x [-39, 2].
-   * Al contar con geometría continua a Y=-0.08 en todo el perímetro, el espacio entre el campus
-   * y el escenario urbano se viste con pasto verde continuo sin dejar huecos vacíos hacia el skybox.
+   * Malla exterior continua en Y=-0.08 con vano ajustado estrictamente al patio inglés (Piso -1)
+   * en [0.3, 16.8] x [-58.4, -23.7], eliminando filtraciones del skybox detrás de Edificio A.
    */
   private createCartoGroundWithHole(root: BABYLON.TransformNode): BABYLON.Mesh {
-    const holeMinX = -4.0;
-    const holeMaxX =  44.0;
-    const holeMinZ = -39.0;
-    const holeMaxZ =   2.0;
-    const worldMinX = -200;
-    const worldMaxX =  200;
-    const worldMinZ = -200;
-    const worldMaxZ =  200;
+    const holeMinX = 0.3;
+    const holeMaxX = 16.8;
+    const holeMinZ = -58.4;
+    const holeMaxZ = -23.7;
+    const { minX: worldMinX, maxX: worldMaxX, minZ: worldMinZ, maxZ: worldMaxZ } = this.urbanWorldBounds;
 
     const quads = [
-      { minX: worldMinX, maxX: worldMaxX, minZ: worldMinZ, maxZ: holeMinZ }, // Sur (Av. Bravo de Saravia)
-      { minX: worldMinX, maxX: worldMaxX, minZ: holeMaxZ, maxZ: worldMaxZ }, // Norte (Parque posterior)
-      { minX: worldMinX, maxX: holeMinX,  minZ: holeMinZ, maxZ: holeMaxZ },  // Poniente (Av. Vicuña Mackenna)
-      { minX: holeMaxX,  maxX: worldMaxX, minZ: holeMinZ, maxZ: holeMaxZ },  // Oriente (Pradera oriente)
+      { minX: worldMinX, maxX: worldMaxX, minZ: worldMinZ, maxZ: holeMinZ }, // Sur (Bravo de Saravia)
+      { minX: worldMinX, maxX: worldMaxX, minZ: holeMaxZ, maxZ: worldMaxZ }, // Norte (sector industrial y Alberto Pepper)
+      { minX: worldMinX, maxX: holeMinX,  minZ: holeMinZ, maxZ: holeMaxZ },  // Poniente (fábricas y edificios varios)
+      { minX: holeMaxX,  maxX: worldMaxX, minZ: holeMinZ, maxZ: holeMaxZ },  // Oriente (fábricas y Av. Dorsal)
     ];
 
     const positions: number[] = [];
@@ -407,25 +590,50 @@ export class BabylonSceneService implements OnDestroy {
     return customMesh;
   }
 
+  private worldToCanvas(wx: number, wz: number, w: number, h: number): { x: number; y: number } {
+    const { minX, maxX, minZ, maxZ } = this.urbanWorldBounds;
+    const u = (wx - minX) / (maxX - minX);
+    const v = (wz - minZ) / (maxZ - minZ);
+    return { x: u * w, y: (1 - v) * h };
+  }
+
+  private fillWorldRect(
+    ctx: CanvasRenderingContext2D,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    w: number,
+    h: number
+  ): { x: number; y: number; w: number; h: number } {
+    const p0 = this.worldToCanvas(minX, maxZ, w, h);
+    const p1 = this.worldToCanvas(maxX, minZ, w, h);
+    const rw = p1.x - p0.x;
+    const rh = p1.y - p0.y;
+    ctx.fillRect(p0.x, p0.y, rw, rh);
+    return { x: p0.x, y: p0.y, w: rw, h: rh };
+  }
+
   /**
-   * Dibuja la planimetría urbana vectorial sobre el DynamicTexture con estilo arquitectónico / tótem.
+   * Dibuja la planimetría urbana real de INACAP Renca sobre DynamicTexture (2048x2048).
    */
   private drawCartographicMap(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-    // ── 1. Fondo base de suelo: Mismo gris del suelo del modelo de la sede (#70757d / Color3(0.44, 0.46, 0.49)) ──
-    ctx.fillStyle = '#70757d';
+    const { minX, maxX, minZ, maxZ } = this.urbanWorldBounds;
+    const toPt = (wx: number, wz: number) => this.worldToCanvas(wx, wz, w, h);
+    const pxPerUnit = w / (maxX - minX);
+
+    // ── 1. Base urbana general (hormigón/asfalto claro neutro del entorno industrial) ──
+    ctx.fillStyle = '#737982';
     ctx.fillRect(0, 0, w, h);
 
-    // Losas y paños alternados de pavimento / adoquines de hormigón urbano gris
-    const slabWidth = 64;
-    ctx.fillStyle = '#686d75';
-    for (let x = 0; x < w; x += slabWidth * 2) {
-      ctx.fillRect(x, 0, slabWidth, h);
-    }
-
-    // Trama de juntas de dilatación y modulado de pavimento
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.15)';
-    ctx.lineWidth = 1.5;
+    // Modulado sutil de paños industriales y manzanas
     const gridStep = 64;
+    ctx.fillStyle = '#6c727b';
+    for (let x = 0; x < w; x += gridStep * 2) {
+      ctx.fillRect(x, 0, gridStep, h);
+    }
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+    ctx.lineWidth = 1;
     for (let x = 0; x < w; x += gridStep) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
     }
@@ -433,158 +641,189 @@ export class BabylonSceneService implements OnDestroy {
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
     }
 
-    // Líneas secundarias sutiles para textura de baldosas de hormigón
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 1;
-    for (let x = 32; x < w; x += gridStep) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    // ── 2. Patios industriales y losas de carga de las manzanas fabriles circundantes ──
+    const industrialLots: Array<[number, number, number, number, string]> = [
+      // Sector oriente entre campus y Av. Dorsal (fábricas y centros logísticos)
+      [82, 178, -92, 114, '#7d838c'],
+      [82, 178, 130, 220, '#7a808a'],
+      // Sector norte entre campus (Edificio M) y Calle Alberto Pepper
+      [-64, 66, 130, 220, '#787e88'],
+      // Sector poniente (fábricas, bodegas y edificios varios)
+      [-262, -84, -92, 114, '#7a8089'],
+      [-262, -84, 130, 220, '#767c85'],
+      // Sur de Bravo de Saravia y Norte de Alberto Pepper
+      [-262, 178, -212, -129, '#767c86'],
+      [-262, 178, 254, 304, '#777d86'],
+      // Oriente de Av. Dorsal
+      [218, 272, -212, -129, '#767c86'],
+      [218, 272, -92, 220, '#797f89'],
+      [218, 272, 254, 304, '#767c86'],
+    ];
+    for (const [lx0, lx1, lz0, lz1, col] of industrialLots) {
+      ctx.fillStyle = col;
+      const r = this.fillWorldRect(ctx, lx0, lx1, lz0, lz1, w, h);
+      ctx.strokeStyle = 'rgba(42, 48, 58, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
     }
-    for (let y = 32; y < h; y += gridStep) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+
+    // ── 3. Paño del Campus INACAP Renca (césped perimetral ajustado al borde frontal del modelo) ──
+    const campusMinX = -65;
+    const campusMaxX = 65;
+    const campusMinZ = -95;
+    const campusMaxZ = 115;
+
+    ctx.fillStyle = '#42763b';
+    const campusRect = this.fillWorldRect(ctx, campusMinX, campusMaxX, campusMinZ, campusMaxZ, w, h);
+
+    // Franjas alternadas de césped arquitectónico diurno
+    ctx.fillStyle = '#4a8342';
+    for (let y = campusRect.y; y < campusRect.y + campusRect.h; y += 26) {
+      const stripH = Math.min(13, campusRect.y + campusRect.h - y);
+      ctx.fillRect(campusRect.x, y, campusRect.w, stripH);
     }
 
-    // ── 2. Av. Bravo de Saravia (Avenida principal frontal frente al acceso) ──
-    // Ubicada horizontalmente entre Y=1495 y Y=1675 (180px de ancho)
-    ctx.fillStyle = '#282d37'; // Asfalto templado
-    ctx.fillRect(0, 1495, w, 180);
+    // Explanada pavimentada del contorno inmediato del modelo y umbral directo a Bravo de Saravia
+    ctx.fillStyle = '#70757d';
+    this.fillWorldRect(ctx, -49, 49, -95, 44, w, h);
+    this.fillWorldRect(ctx, -27, 27, 42, 95, w, h);
+    this.fillWorldRect(ctx, -1, 17, -96, -91, w, h);
 
-    // Bordes de calzada (líneas blancas suaves)
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(0, 1500); ctx.lineTo(w, 1500); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, 1670); ctx.lineTo(w, 1670); ctx.stroke();
+    // Borde perimetral del terreno INACAP
+    ctx.strokeStyle = '#586452';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(campusRect.x, campusRect.y, campusRect.w, campusRect.h);
 
-    // Línea central divisoria de pistas (blanca entrecortada)
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([32, 22]);
-    ctx.beginPath(); ctx.moveTo(0, 1585); ctx.lineTo(w, 1585); ctx.stroke();
-    ctx.setLineDash([]); // reset
+    // ── 4. Red Vial Real: Calles y Aceras ──
+    const drawAsphaltBand = (x0: number, x1: number, z0: number, z1: number) => {
+      ctx.fillStyle = '#282e38';
+      this.fillWorldRect(ctx, x0, x1, z0, z1, w, h);
+    };
 
-    // ── 3. Av. Vicuña Mackenna (Avenida lateral) ──
-    ctx.fillStyle = '#282d37';
-    ctx.fillRect(320, 0, 140, 1500);
+    // A) Pasajes internos industriales (separan campus de fábricas poniente y oriente, y sector norte)
+    drawAsphaltBand(-80, -68, -101, 228);  // Pasaje industrial poniente
+    drawAsphaltBand(68, 80, -101, 228);    // Pasaje industrial oriente
+    drawAsphaltBand(-280, 184, 118, 128);  // Pasaje transversal tras Sector M
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(325, 0); ctx.lineTo(325, 1500); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(455, 0); ctx.lineTo(455, 1500); ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([28, 18]);
-    ctx.beginPath(); ctx.moveTo(390, 0); ctx.lineTo(390, 1500); ctx.stroke();
+    // Líneas segmentadas sutiles de calles industriales
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([18, 14]);
+    for (const sx of [-74, 74]) {
+      const a = toPt(sx, -99);
+      const b = toPt(sx, 226);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    const pasajeA = toPt(-275, 123);
+    const pasajeB = toPt(182, 123);
+    ctx.beginPath(); ctx.moveTo(pasajeA.x, pasajeA.y); ctx.lineTo(pasajeB.x, pasajeB.y); ctx.stroke();
     ctx.setLineDash([]);
 
-    // ── 4. Aceras y Concreto de Veredas con bordillos ──
-    ctx.fillStyle = '#697180'; // Hormigón claro de vereda diurna
-    ctx.fillRect(60, 1450, w - 120, 45); // Vereda norte frente a acceso
-    ctx.fillRect(60, 1675, w - 120, 45); // Vereda sur
+    // B) Calle Bravo de Saravia (Frente / Sur inmediato al borde de la sede: Z ∈ [-121, -101])
+    drawAsphaltBand(minX, maxX, -121, -101);
 
-    // Bordillo / Solera de concreto
-    ctx.strokeStyle = '#7d8696';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(60, 1450); ctx.lineTo(w - 60, 1450); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(60, 1720); ctx.lineTo(w - 60, 1720); ctx.stroke();
+    // C) Calle Alberto Pepper (Fondo / Norte lejano: Z ∈ [+228, +248])
+    drawAsphaltBand(minX, maxX, 228, 248);
 
-    // Vereda lateral oriente y poniente de Av. Vicuña Mackenna
-    ctx.fillRect(460, 100, 30, 1395);
-    ctx.fillRect(290, 100, 30, 1395);
-    ctx.beginPath(); ctx.moveTo(490, 100); ctx.lineTo(490, 1495); ctx.stroke();
+    // D) Av. Dorsal (Derecha / Oriente tras las fábricas: X ∈ [+184, +214], avenida amplia con bandejón)
+    drawAsphaltBand(184, 214, minZ, maxZ);
 
-    // ── 5. Paso de Cebra / Cruce Peatonal frente a entrada principal INACAP ──
-    const zebraX = 940;
-    const zebraW = 95;
+    // Bandejón central de Av. Dorsal (entre Bravo de Saravia y Alberto Pepper, y más allá)
+    ctx.fillStyle = '#536252';
+    this.fillWorldRect(ctx, 197, 201, minZ, -125, w, h);
+    this.fillWorldRect(ctx, 197, 201, -97, 224, w, h);
+    this.fillWorldRect(ctx, 197, 201, 252, maxZ, w, h);
+
+    // Aceras / Veredas en calles principales
+    ctx.fillStyle = '#8b929e';
+    this.fillWorldRect(ctx, minX, maxX, -101, -95, w, h); // Vereda norte Bravo de Saravia (pegada a la sede)
+    this.fillWorldRect(ctx, minX, maxX, -127, -121, w, h); // Vereda sur Bravo de Saravia
+    this.fillWorldRect(ctx, minX, maxX, 223, 228, w, h);   // Vereda sur Alberto Pepper
+    this.fillWorldRect(ctx, minX, maxX, 248, 253, w, h);   // Vereda norte Alberto Pepper
+    this.fillWorldRect(ctx, 179, 184, minZ, maxZ, w, h);   // Vereda poniente Av. Dorsal
+    this.fillWorldRect(ctx, 214, 219, minZ, maxZ, w, h);   // Vereda oriente Av. Dorsal
+
+    // Demarcación blanca de pistas en Bravo de Saravia, Alberto Pepper y Av. Dorsal
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 2.4;
+    for (const yWorld of [-120.5, -101.5, 228.5, 247.5]) {
+      const a = toPt(minX, yWorld);
+      const b = toPt(maxX, yWorld);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    for (const xWorld of [184.5, 213.5]) {
+      const a = toPt(xWorld, minZ);
+      const b = toPt(xWorld, maxZ);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([24, 18]);
+    for (const centerZ of [-111, 238]) {
+      const a = toPt(minX, centerZ);
+      const b = toPt(182, centerZ);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      const c = toPt(216, centerZ);
+      const d = toPt(maxX, centerZ);
+      ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+    }
+    for (const dorsalLaneX of [191, 207]) {
+      const a = toPt(dorsalLaneX, minZ);
+      const b = toPt(dorsalLaneX, maxZ);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // ── 5. Paso de Cebra frente a entrada INACAP (Letras_INACAP ~ X=+6..+14) ──
     ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
-    for (let y = 1510; y < 1665; y += 22) {
-      ctx.fillRect(zebraX, y, zebraW, 11);
+    for (let stripeZ = -119; stripeZ <= -103; stripeZ += 2.6) {
+      this.fillWorldRect(ctx, 2, 14, stripeZ, stripeZ + 1.3, w, h);
     }
 
-    // ── 6. Acceso vehicular y zona de estacionamientos frontal ──
-    ctx.fillStyle = '#3a404c';
-    ctx.fillRect(zebraX - 40, 1380, 175, 70);
-
-    // Bahías y líneas de estacionamiento
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
-    ctx.lineWidth = 2;
-    for (let sx = 620; sx < 890; sx += 34) {
-      ctx.beginPath(); ctx.moveTo(sx, 1390); ctx.lineTo(sx, 1445); ctx.stroke();
+    // Cruces peatonales en intersecciones con Av. Dorsal
+    for (let stripeZ = -119; stripeZ <= -103; stripeZ += 2.8) {
+      this.fillWorldRect(ctx, 179, 184, stripeZ, stripeZ + 1.4, w, h);
+    }
+    for (let stripeX = 186; stripeX <= 212; stripeX += 3.0) {
+      this.fillWorldRect(ctx, stripeX, stripeX + 1.4, -125, -121, w, h);
+      this.fillWorldRect(ctx, stripeX, stripeX + 1.4, -101, -97, w, h);
     }
 
-    // ── 7. Áreas verdes y Pasto perimetral que rellenan el espacio entre el modelo y el escenario ──
-    const campusApronX = 490;
-    const campusApronY = 560;
-    const campusApronW = 1070;
-    const campusApronH = 885;
-
-    // Base de césped verde diurno arquitectónico (#386732)
-    ctx.fillStyle = '#386732';
-    ctx.fillRect(campusApronX, campusApronY, campusApronW, campusApronH);
-
-    // Franjas de corte de césped alternadas estilo parque universitario
-    ctx.fillStyle = '#3f7338';
-    for (let y = campusApronY; y < campusApronY + campusApronH; y += 44) {
-      ctx.fillRect(campusApronX, y, campusApronW, 22);
-    }
-
-    // Microtextura orgánica de pasto (briznas y punteado sutil para dar volumen)
-    ctx.fillStyle = 'rgba(78, 138, 68, 0.28)';
-    for (let x = campusApronX + 4; x < campusApronX + campusApronW; x += 18) {
-      for (let y = campusApronY + 4; y < campusApronY + campusApronH; y += 18) {
-        const offset = ((x * 19 + y * 31) % 11) - 5;
-        ctx.fillRect(x + offset, y + offset, 4, 3);
-      }
-    }
-    ctx.fillStyle = 'rgba(38, 72, 30, 0.22)';
-    for (let x = campusApronX + 10; x < campusApronX + campusApronW; x += 22) {
-      for (let y = campusApronY + 10; y < campusApronY + campusApronH; y += 22) {
-        const offset = ((x * 23 + y * 13) % 9) - 4;
-        ctx.fillRect(x + offset, y + offset, 5, 4);
-      }
-    }
-
-    // Alcorques y canteros ajardinados circulares bajo los árboles del perímetro
-    ctx.fillStyle = '#2c251e';
-    const treeWorldCoords: Array<{ x: number; z: number }> = [
-      { x: -95, z: -84 }, { x: -75, z: -84 }, { x: -55, z: -84 }, { x: -35, z: -84 },
-      { x: -15, z: -84 }, { x:   5, z: -84 }, { x:  25, z: -84 }, { x:  45, z: -84 },
-      { x:  65, z: -84 }, { x:  85, z: -84 }, { x: 100, z: -84 },
-      { x: -118, z: -50 }, { x: -118, z: -20 }, { x: -118, z: 10 }, { x: -118, z: 40 }, { x: -118, z: 70 },
-      { x: 118, z: -50 }, { x: 118, z: -20 }, { x: 118, z: 15 }, { x: 118, z: 45 }, { x: 118, z: 75 },
-      { x: -75, z: 90 }, { x: -45, z: 92 }, { x: -15, z: 95 }, { x: 15, z: 95 }, { x: 45, z: 92 }, { x: 75, z: 90 }
-    ];
-    treeWorldCoords.forEach(tc => {
-      const u = (tc.x - (-200)) / 400;
-      const v = (tc.z - (-200)) / 400;
-      const tx = u * w;
-      const ty = (1 - v) * h;
+    // ── 6. Alcorques circulares sincronizados con los árboles 3D ──
+    ctx.fillStyle = '#332920';
+    for (const tc of this.getUrbanTreePositions()) {
+      const pt = toPt(tc.x, tc.z);
       ctx.beginPath();
-      ctx.arc(tx, ty, 14, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, Math.max(5, 1.4 * pxPerUnit), 0, Math.PI * 2);
       ctx.fill();
-    });
+    }
 
-    // Solera y borde de jardín perimetral hacia las veredas
-    ctx.strokeStyle = '#5a6652';
-    ctx.lineWidth = 6;
-    this.drawRoundedRect(ctx, campusApronX, campusApronY, campusApronW, campusApronH, 12);
-    ctx.stroke();
+    // ── 7. Señalética vial y urbana real de INACAP Renca ──
+    const pBravoWest = toPt(-95, -111);
+    const pBravoEast = toPt(105, -111);
+    this.drawStreetBadge(ctx, 'CALLE BRAVO DE SARAVIA', pBravoWest.x, pBravoWest.y, 0);
+    this.drawStreetBadge(ctx, 'CALLE BRAVO DE SARAVIA', pBravoEast.x, pBravoEast.y, 0);
 
-    // Vano en textura que calza exactamente con la apertura física 3D del patio subterráneo (Piso -1)
-    const patioHoleX = 1000;
-    const patioHoleY = 1010;
-    const patioHoleW = 252;
-    const patioHoleH = 216;
-    ctx.clearRect(patioHoleX, patioHoleY, patioHoleW, patioHoleH);
+    const pPepperWest = toPt(-75, 238);
+    const pPepperEast = toPt(85, 238);
+    this.drawStreetBadge(ctx, 'CALLE ALBERTO PEPPER', pPepperWest.x, pPepperWest.y, 0);
+    this.drawStreetBadge(ctx, 'CALLE ALBERTO PEPPER', pPepperEast.x, pPepperEast.y, 0);
 
-    // ── 8. Señalética y Badges Vectoriales estilo Tótem ──
-    this.drawStreetBadge(ctx, 'AV. BRAVO DE SARAVIA', w / 2, 1585, 0);
-    this.drawStreetBadge(ctx, 'AV. VICUÑA MACKENNA', 390, 750, -Math.PI / 2);
-    this.drawInfoBadge(ctx, 'ACCESO PRINCIPAL INACAP', zebraX + 48, 1345);
-    this.drawBusStopBadge(ctx, 'PARADA PB423 - INACAP', zebraX + 180, 1690);
+    const pDorsalSouth = toPt(207, -30);
+    const pDorsalNorth = toPt(191, 105);
+    this.drawStreetBadge(ctx, 'AV. DORSAL', pDorsalSouth.x, pDorsalSouth.y, -Math.PI / 2);
+    this.drawStreetBadge(ctx, 'AV. DORSAL', pDorsalNorth.x, pDorsalNorth.y, -Math.PI / 2);
 
-    // ── 9. Viñeta radial suave para desvanecer los bordes hacia el fondo diurno ──
-    const radius = Math.min(w, h) * 0.48;
-    const grad = ctx.createRadialGradient(w / 2, h / 2, radius * 0.65, w / 2, h / 2, radius);
+    const pSectorLeft = toPt(-172, -40);
+    const pSectorRight = toPt(126, -39);
+    this.drawBusStopBadge(ctx, 'SECTOR INDUSTRIAL RENCA', pSectorLeft.x, pSectorLeft.y);
+    this.drawBusStopBadge(ctx, 'PARADA DORSAL / RED (303 · 307)', toPt(162, -125).x, toPt(162, -125).y);
+    this.drawBusStopBadge(ctx, 'ZONA FABRIL Y BODEGAS', pSectorRight.x, pSectorRight.y);
+
+    // ── 8. Viñeta radial suave en el borde extremo hacia el color cielo diurno ──
+    const radius = Math.min(w, h) * 0.495;
+    const grad = ctx.createRadialGradient(w / 2, h / 2, radius * 0.78, w / 2, h / 2, radius);
     grad.addColorStop(0, 'rgba(140, 160, 179, 0)');
     grad.addColorStop(1, 'rgba(140, 160, 179, 1)');
     ctx.fillStyle = grad;
@@ -596,15 +835,15 @@ export class BabylonSceneService implements OnDestroy {
     ctx.translate(x, y);
     if (angle !== 0) ctx.rotate(angle);
 
-    ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif';
+    ctx.font = 'bold 18px "Segoe UI", Arial, sans-serif';
     const textWidth = ctx.measureText(text).width;
-    const boxW = textWidth + 36;
-    const boxH = 36;
+    const boxW = textWidth + 28;
+    const boxH = 30;
 
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.9)';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.fillStyle = 'rgba(12, 16, 24, 0.90)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = 1.5;
-    this.drawRoundedRect(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 8);
+    this.drawRoundedRect(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 7);
     ctx.fill();
     ctx.stroke();
 
@@ -615,36 +854,18 @@ export class BabylonSceneService implements OnDestroy {
     ctx.restore();
   }
 
-  private drawInfoBadge(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
-    ctx.save();
-    ctx.font = 'bold 18px "Segoe UI", Arial, sans-serif';
-    const textWidth = ctx.measureText(text).width;
-    const boxW = textWidth + 26;
-    const boxH = 30;
-
-    ctx.fillStyle = '#c5221f'; // Rojo institucional INACAP
-    this.drawRoundedRect(ctx, x - boxW / 2, y - boxH / 2, boxW, boxH, 6);
-    ctx.fill();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, x, y);
-    ctx.restore();
-  }
-
   private drawBusStopBadge(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
     ctx.save();
-    ctx.font = 'bold 16px "Segoe UI", Arial, sans-serif';
+    ctx.font = 'bold 13px "Segoe UI", Arial, sans-serif';
     const textWidth = ctx.measureText(text).width;
-    const boxW = textWidth + 24;
-    const boxH = 26;
+    const boxW = textWidth + 20;
+    const boxH = 22;
 
-    ctx.fillStyle = '#2b3544'; // Gris pizarra oscuro neutro (sin azul)
-    this.drawRoundedRect(ctx, x - boxW / 2, y - boxH / 2, boxW, boxH, 6);
+    ctx.fillStyle = 'rgba(35, 44, 58, 0.90)';
+    this.drawRoundedRect(ctx, x - boxW / 2, y - boxH / 2, boxW, boxH, 5);
     ctx.fill();
 
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#e8edf5';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, x, y);
@@ -652,10 +873,10 @@ export class BabylonSceneService implements OnDestroy {
   }
 
   private drawRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+    ctx.beginPath();
     if (typeof (ctx as any).roundRect === 'function') {
       (ctx as any).roundRect(x, y, w, h, r);
     } else {
-      ctx.beginPath();
       ctx.moveTo(x + r, y);
       ctx.arcTo(x + w, y, x + w, y + h, r);
       ctx.arcTo(x + w, y + h, x, y + h, r);
@@ -666,90 +887,136 @@ export class BabylonSceneService implements OnDestroy {
   }
 
   /**
-   * Construye los volúmenes 3D del entorno urbano (edificios vecinos y arboleda) para lograr
-   * profundidad física y paralaje real al rotar la cámara en el tótem interactivo.
+   * Construye los volúmenes 3D del entorno real de Renca:
+   * galpones/fábricas con cubiertas industriales hacia oriente (antes de Dorsal), poniente y norte
+   * (hacia Alberto Pepper), más edificios varios y arbolado urbano.
    */
   private buildContextual3DEnvironment(root: BABYLON.TransformNode): void {
     if (!this.scene) return;
+    const scene = this.scene;
 
-    // Material de edificios vecinos: gris medio arquitectónico equilibrado
-    const neighborMat = new BABYLON.StandardMaterial('ctxNeighborMat', this.scene);
-    neighborMat.diffuseColor = new BABYLON.Color3(0.42, 0.44, 0.48);
-    neighborMat.emissiveColor = new BABYLON.Color3(0.04, 0.04, 0.05);
-    neighborMat.specularColor = new BABYLON.Color3(0.02, 0.02, 0.02);
+    const createEnvMat = (name: string, diff: BABYLON.Color3, emi = new BABYLON.Color3(0.03, 0.03, 0.04)) => {
+      const mat = new BABYLON.StandardMaterial(name, scene);
+      mat.diffuseColor = diff;
+      mat.emissiveColor = emi;
+      mat.specularColor = new BABYLON.Color3(0.02, 0.02, 0.02);
+      return mat;
+    };
 
-    // Definición de manzanas/edificios vecinos (ancho, profundidad, altura, posX, posY, posZ)
-    const buildingsConfig: Array<{ w: number; d: number; h: number; x: number; z: number }> = [
-      // Manzana frente a Av. Bravo de Saravia
-      { w: 52, d: 36, h: 9.0,  x: -75, z: -130 },
-      { w: 42, d: 32, h: 11.5, x: -20, z: -128 },
-      { w: 50, d: 38, h: 8.5,  x:  40, z: -132 },
-      { w: 38, d: 30, h: 12.0, x:  95, z: -126 },
-      // Manzanas laterales a lo largo de Av. Vicuña Mackenna
-      { w: 34, d: 58, h: 8.0,  x: -140, z: 20 },
-      { w: 36, d: 48, h: 10.0, x: -140, z: 90 },
-      // Manzanas posteriores
-      { w: 62, d: 34, h: 7.5,  x:  10, z: 128 },
-      { w: 48, d: 30, h: 9.0,  x:  78, z: 122 },
-    ];
+    const galponWallMat = createEnvMat('ctxGalponWallMat', new BABYLON.Color3(0.66, 0.68, 0.71));
+    const galponRoofZincMat = createEnvMat('ctxGalponRoofZincMat', new BABYLON.Color3(0.76, 0.79, 0.82));
+    const galponRoofSlateMat = createEnvMat('ctxGalponRoofSlateMat', new BABYLON.Color3(0.35, 0.42, 0.49));
+    const galponRoofWarmMat = createEnvMat('ctxGalponRoofWarmMat', new BABYLON.Color3(0.56, 0.46, 0.38));
+    const urbanBldMat = createEnvMat('ctxUrbanBldMat', new BABYLON.Color3(0.46, 0.49, 0.54));
+    const urbanTrimMat = createEnvMat('ctxUrbanTrimMat', new BABYLON.Color3(0.30, 0.34, 0.40));
 
-    buildingsConfig.forEach((cfg, idx) => {
-      const box = BABYLON.MeshBuilder.CreateBox(`ctx_bld_${idx}`, {
-        width: cfg.w,
-        depth: cfg.d,
-        height: cfg.h
-      }, this.scene!);
+    const makeBox = (name: string, w: number, h: number, d: number, x: number, y: number, z: number, mat: BABYLON.StandardMaterial) => {
+      const box = BABYLON.MeshBuilder.CreateBox(name, { width: w, height: h, depth: d }, scene);
       box.parent = root;
-      box.position = new BABYLON.Vector3(cfg.x, cfg.h / 2, cfg.z);
-      box.material = neighborMat;
+      box.position = new BABYLON.Vector3(x, y, z);
+      box.material = mat;
       box.isPickable = false;
       box.checkCollisions = false;
-    });
+      return box;
+    };
 
-    // Materiales para árboles volumétricos estilizados diurnos
-    const trunkMat = new BABYLON.StandardMaterial('ctxTrunkMat', this.scene);
-    trunkMat.diffuseColor = new BABYLON.Color3(0.42, 0.34, 0.26);
-    trunkMat.emissiveColor = new BABYLON.Color3(0.08, 0.06, 0.04);
+    // Galpón industrial con cubierta a dos aguas / monitores de nave
+    const addGalpon = (
+      id: string,
+      x: number,
+      z: number,
+      w: number,
+      d: number,
+      wallH: number,
+      roofMat: BABYLON.StandardMaterial,
+      bays = 1,
+      alongZ = false
+    ) => {
+      makeBox(`ctx_galp_${id}`, w, wallH, d, x, wallH / 2, z, galponWallMat);
+      for (let i = 0; i < bays; i++) {
+        const bayW = alongZ ? w * 0.96 : (w / bays) * 0.92;
+        const bayD = alongZ ? (d / bays) * 0.92 : d * 0.96;
+        const bx = alongZ ? x : x - w / 2 + (i + 0.5) * (w / bays);
+        const bz = alongZ ? z - d / 2 + (i + 0.5) * (d / bays) : z;
+        // Cubierta escalonada tipo nave industrial / bodega logística
+        makeBox(`ctx_galp_roof_${id}_${i}`, bayW, 1.1, bayD, bx, wallH + 0.55, bz, roofMat);
+        makeBox(`ctx_galp_ridge_${id}_${i}`, bayW * 0.42, 0.85, bayD * 0.88, bx, wallH + 1.5, bz, galponRoofZincMat);
+      }
+    };
 
-    const foliageMat = new BABYLON.StandardMaterial('ctxFoliageMat', this.scene);
-    foliageMat.diffuseColor = new BABYLON.Color3(0.24, 0.44, 0.28);
-    foliageMat.emissiveColor = new BABYLON.Color3(0.04, 0.08, 0.05);
+    // Edificio comercial / oficinas / habitacional de varias alturas
+    const addMultiBuilding = (id: string, x: number, z: number, w: number, d: number, h: number, penthouse = true) => {
+      makeBox(`ctx_bld_base_${id}`, w + 1.2, 2.2, d + 1.2, x, 1.1, z, urbanTrimMat);
+      makeBox(`ctx_bld_body_${id}`, w, h, d, x, h / 2, z, urbanBldMat);
+      if (penthouse) {
+        makeBox(`ctx_bld_top_${id}`, w * 0.62, 1.8, d * 0.62, x, h + 0.9, z, urbanTrimMat);
+      }
+    };
 
-    // Plantar árboles volumétricos estilizados (arbolado urbano / alamedas) en el perímetro del campus
-    const treeCoords: Array<{ x: number; z: number; d?: number }> = [
-      // Hilera frontal a lo largo de Av. Bravo de Saravia (Z = -84)
-      { x: -95, z: -84 }, { x: -75, z: -84 }, { x: -55, z: -84 }, { x: -35, z: -84 },
-      { x: -15, z: -84 }, { x:   5, z: -84 }, { x:  25, z: -84 }, { x:  45, z: -84 },
-      { x:  65, z: -84 }, { x:  85, z: -84 }, { x: 100, z: -84 },
-      // Franja poniente (alameda Av. Vicuña Mackenna, X = -118)
-      { x: -118, z: -50 }, { x: -118, z: -20 }, { x: -118, z: 10 }, { x: -118, z: 40 }, { x: -118, z: 70 },
-      // Alameda oriente (costado oriente del campus, X = 118)
-      { x: 118, z: -50 }, { x: 118, z: -20 }, { x: 118, z: 15 }, { x: 118, z: 45 }, { x: 118, z: 75 },
-      // Sector norte (parque posterior, Z = 88 a 115)
-      { x: -75, z: 90 }, { x: -45, z: 92 }, { x: -15, z: 95 }, { x: 15, z: 95 }, { x: 45, z: 92 }, { x: 75, z: 90 }
-    ];
+    // 1. Sector Oriente (+X: fábricas y bodegas entre el campus y Av. Dorsal)
+    addGalpon('east_1', 114, -64, 52, 38, 6.5, galponRoofZincMat, 2, false);
+    addGalpon('east_2', 132, -6,  60, 48, 7.2, galponRoofSlateMat, 2, true);
+    addGalpon('east_3', 122, 62,  66, 52, 6.8, galponRoofZincMat, 3, false);
+    addGalpon('east_4', 128, 174, 74, 54, 7.5, galponRoofSlateMat, 2, false);
+    addMultiBuilding('east_corner', 158, -76, 24, 20, 10.5, true);
 
-    treeCoords.forEach((tc, idx) => {
-      const scaleDiam = tc.d ?? 2.8;
-      // Tronco
+    // 2. Borde Oriente de Av. Dorsal (+X > 218)
+    addGalpon('dorsal_e1', 246, -60, 38, 46, 6.5, galponRoofWarmMat, 1, true);
+    addMultiBuilding('dorsal_e2', 245, 25, 36, 42, 13.0, true);
+    addGalpon('dorsal_e3', 246, 145, 38, 56, 7.0, galponRoofZincMat, 2, true);
+    addMultiBuilding('dorsal_e4', 245, -166, 38, 40, 10.5, true);
+
+    // 3. Sector Norte (+Z entre Edificio M / pasaje y Calle Alberto Pepper — gran zona de bodegas)
+    addGalpon('north_1', -25, 172, 62, 54, 7.5, galponRoofZincMat, 2, false);
+    addGalpon('north_2',  38, 174, 50, 48, 6.8, galponRoofWarmMat, 2, false);
+    addGalpon('north_3', -165, 174, 88, 54, 7.8, galponRoofSlateMat, 3, false);
+    // Más allá de Calle Alberto Pepper (Z > 255)
+    addGalpon('pepper_1', -115, 280, 92, 42, 7.2, galponRoofZincMat, 3, false);
+    addGalpon('pepper_2',   10, 282, 86, 40, 7.5, galponRoofSlateMat, 2, false);
+    addGalpon('pepper_3',  125, 280, 76, 40, 6.8, galponRoofWarmMat, 2, false);
+
+    // 4. Sector Poniente (-X: fábricas, bodegas y edificios varios)
+    addMultiBuilding('west_bld_1', -116, -68, 38, 28, 13.5, true);
+    addMultiBuilding('west_bld_2', -182, -70, 46, 30, 11.0, true);
+    addMultiBuilding('west_bld_3', -236, -60, 34, 42, 15.5, true);
+    addGalpon('west_fac_1', -132, 0,  66, 56, 7.0, galponRoofSlateMat, 2, true);
+    addGalpon('west_fac_2', -216, 15, 62, 64, 7.6, galponRoofZincMat, 2, false);
+    addGalpon('west_fac_3', -135, 76, 68, 46, 6.5, galponRoofWarmMat, 2, false);
+    addMultiBuilding('west_bld_4', -222, 86, 48, 36, 12.0, true);
+
+    // 5. Frente Sur de Calle Bravo de Saravia (Z ∈ [-195, -135])
+    addMultiBuilding('south_1', -195, -165, 54, 34, 10.5, true);
+    addMultiBuilding('south_2', -110, -164, 48, 34, 12.5, true);
+    addGalpon('south_3',  -25, -168, 64, 40, 6.8, galponRoofZincMat, 2, false);
+    addMultiBuilding('south_4',  58, -162, 50, 32, 11.5, true);
+    addGalpon('south_5',  138, -168, 56, 42, 7.0, galponRoofSlateMat, 2, false);
+
+    // ── Arbolado urbano sincronizado con los alcorques de la textura ──
+    const trunkMat = createEnvMat('ctxTrunkMat', new BABYLON.Color3(0.42, 0.34, 0.26), new BABYLON.Color3(0.06, 0.04, 0.03));
+    const foliageMat = createEnvMat('ctxFoliageMat', new BABYLON.Color3(0.24, 0.45, 0.27), new BABYLON.Color3(0.03, 0.07, 0.04));
+
+    this.getUrbanTreePositions().forEach((tc, idx) => {
+      const scaleDiam = tc.d ?? 2.9;
+      const trunkH = tc.h ?? 2.4;
+
       const trunk = BABYLON.MeshBuilder.CreateCylinder(`tree_trunk_${idx}`, {
-        height: 2.4,
-        diameter: 0.35,
+        height: trunkH,
+        diameter: 0.36,
         tessellation: 8
-      }, this.scene!);
+      }, scene);
       trunk.parent = root;
-      trunk.position = new BABYLON.Vector3(tc.x, 1.2, tc.z);
+      trunk.position = new BABYLON.Vector3(tc.x, trunkH / 2, tc.z);
       trunk.material = trunkMat;
       trunk.isPickable = false;
       trunk.checkCollisions = false;
 
-      // Copa del árbol (geometría facetada estilizada)
       const foliage = BABYLON.MeshBuilder.CreateSphere(`tree_foliage_${idx}`, {
         diameter: scaleDiam,
         segments: 6
-      }, this.scene!);
+      }, scene);
       foliage.parent = root;
-      foliage.position = new BABYLON.Vector3(tc.x, 3.2, tc.z);
+      foliage.position = new BABYLON.Vector3(tc.x, trunkH + scaleDiam * 0.36, tc.z);
+      foliage.scaling = new BABYLON.Vector3(1.0, 0.88, 1.0);
       foliage.material = foliageMat;
       foliage.isPickable = false;
       foliage.checkCollisions = false;
@@ -766,34 +1033,40 @@ export class BabylonSceneService implements OnDestroy {
 
 
   private readonly buildingCentersInSede: Record<string, BABYLON.Vector3> = {
-    A: new BABYLON.Vector3(31.2, 6.2, 25.5),
-    B: new BABYLON.Vector3(31.9, 6.4, 46.1),
-    C: new BABYLON.Vector3(-16.3, 5.1, 54.1),
-    D: new BABYLON.Vector3(-41.8, 3.1, 61.5),
-    E: new BABYLON.Vector3(-55.0, 3.1, 30.0),
+    A: new BABYLON.Vector3(33.46, 0, -11.29),
+    B: new BABYLON.Vector3(30.59, 0, -45.03),
+    C: new BABYLON.Vector3(-23.21, 0, -46.97),
+    D: new BABYLON.Vector3(-42.65, 0, -61.32),
+    E: new BABYLON.Vector3(-42.10, 0, -53.05),
+    F: new BABYLON.Vector3(-42.10, 0, -32.62),
+    G: new BABYLON.Vector3(-22.65, 0, -31.08),
+    H: new BABYLON.Vector3(-47.87, 0, 15.55),
+    J: new BABYLON.Vector3(-15.72, 0, 12.06),
+    K: new BABYLON.Vector3(-35.09, 0, 76.09),
+    L: new BABYLON.Vector3(0.53, 0, 69.05),
+    M: new BABYLON.Vector3(-62.00, 0, -29.50),
     S: new BABYLON.Vector3(0, 0, 0)
   };
+
+  public getBuildingWorldCenterInSede(building: BuildingId): BABYLON.Vector3 {
+    const isSede = this.currentBuilding === 'S' || this.isSedeModelName(this.currentFloorModel, this.currentBuilding);
+    return this.getBuildingCenterInSede(isSede ? this.modelRoot : null, building);
+  }
 
   /**
    * Identifica a qué edificio de la sede pertenece un mesh a partir de su nombre o grupos OBJ.
    */
   public identifyBuildingFromMesh(meshName: string, mesh?: BABYLON.AbstractMesh | null): BuildingId | null {
     const buildingGroup = (mesh?.metadata as any)?.buildingGroup;
-    if (buildingGroup) {
-      if (/^A$/i.test(buildingGroup)) return 'A';
-      if (/^B$/i.test(buildingGroup)) return 'B';
-      if (/^C$/i.test(buildingGroup)) return 'C';
-      if (/^D$/i.test(buildingGroup)) return 'D';
-      if (/^E$/i.test(buildingGroup)) return 'E';
-      if (/^F$/i.test(buildingGroup)) return 'F';
-      if (/^G$/i.test(buildingGroup)) return 'G';
+    if (buildingGroup && /^[A-HJ-M]$/i.test(buildingGroup)) {
+      return buildingGroup.toUpperCase() as BuildingId;
     }
     if (!meshName) return null;
     const normalized = meshName.replace(/[^a-z0-9]/gi, '').toLowerCase();
 
     // Edificio A: Mesh 121
     if (
-      /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$)|a1(?![0-9]))/i.test(meshName) ||
       normalized === 'a' ||
       normalized.startsWith('amm') ||
       normalized.includes('mesh121') ||
@@ -801,14 +1074,14 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group67') ||
       normalized.includes('group66') ||
       normalized.includes('edificioa') ||
-      normalized.includes('a1')
+      /^a1(?![0-9])/i.test(normalized)
     ) {
       return 'A';
     }
 
     // Edificio B: Mesh 159
     if (
-      /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$)|b1(?![0-9]))/i.test(meshName) ||
       normalized === 'b' ||
       normalized.startsWith('bmm') ||
       normalized.includes('mesh159') ||
@@ -817,14 +1090,14 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group70') ||
       normalized.includes('group69') ||
       normalized.includes('edificiob') ||
-      normalized.includes('b1')
+      /^b1(?![0-9])/i.test(normalized)
     ) {
       return 'B';
     }
 
     // Edificio C: Mesh 168
     if (
-      /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$)|c1(?![0-9]))/i.test(meshName) ||
       normalized === 'c' ||
       normalized.startsWith('cmm') ||
       normalized.includes('mesh168') ||
@@ -833,14 +1106,14 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group81') ||
       normalized.includes('group80') ||
       normalized.includes('edificioc') ||
-      normalized.includes('c1')
+      /^c1(?![0-9])/i.test(normalized)
     ) {
       return 'C';
     }
 
     // Edificio D: Mesh 65
     if (
-      /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$)|d1(?![0-9]))/i.test(meshName) ||
       normalized === 'd' ||
       normalized.startsWith('dmm') ||
       normalized.includes('mesh65') ||
@@ -849,42 +1122,64 @@ export class BabylonSceneService implements OnDestroy {
       normalized.includes('group36') ||
       normalized.includes('group35') ||
       normalized.includes('edificiod') ||
-      normalized.includes('d1')
+      /^d1(?![0-9])/i.test(normalized)
     ) {
       return 'D';
     }
 
     // Edificio E
     if (
-      /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$)|e1(?![0-9]))/i.test(meshName) ||
       normalized === 'e' ||
       normalized.startsWith('emm') ||
       normalized.includes('edificioe') ||
-      normalized.includes('e1')
+      /^e1(?![0-9])/i.test(normalized)
     ) {
       return 'E';
     }
 
     // Edificio F
     if (
-      /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$)|f1(?![0-9]))/i.test(meshName) ||
       normalized === 'f' ||
       normalized.startsWith('fmm') ||
       normalized.includes('edificiof') ||
-      normalized.includes('f1')
+      /^f1(?![0-9])/i.test(normalized)
     ) {
       return 'F';
     }
 
     // Edificio G
     if (
-      /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$))/i.test(meshName) ||
+      /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$)|g1(?![0-9]))/i.test(meshName) ||
       normalized === 'g' ||
       normalized.startsWith('gmm') ||
       normalized.includes('edificiog') ||
-      normalized.includes('g1')
+      /^g1(?![0-9])/i.test(normalized)
     ) {
       return 'G';
+    }
+
+    // Edificios H, J, K, L, M (en Instituto3D-color.obj: L/L_mm* corresponde a K, y L_Anexo corresponde a L)
+    if (/^l_?anexo/i.test(meshName)) {
+      return 'L';
+    }
+    if (/^l(?=[_\-\s]|_mm|$)/i.test(meshName) || normalized === 'l' || normalized.startsWith('lmm')) {
+      return 'K';
+    }
+
+    for (const letter of ['H', 'J', 'K', 'L', 'M'] as const) {
+      const lower = letter.toLowerCase();
+      const re = new RegExp(`^(?:${lower}(?=[_\\-\\s]|_mm|$)|edificio[\\s_\\-]*${lower}(?=[_\\-\\s]|$)|${lower}1(?![0-9]))`, 'i');
+      if (
+        re.test(meshName) ||
+        normalized === lower ||
+        normalized.startsWith(`${lower}mm`) ||
+        normalized.includes(`edificio${lower}`) ||
+        new RegExp(`^${lower}1(?![0-9])`, 'i').test(normalized)
+      ) {
+        return letter;
+      }
     }
 
     return null;
@@ -897,20 +1192,29 @@ export class BabylonSceneService implements OnDestroy {
     const parentNode = root || this.modelRoot;
     if (!parentNode) return [];
     const regex = building === 'A'
-      ? /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$))|mesh121|group67|group66|edificioa|a1/i
+      ? /^(?:a(?=[_\-\s]|_mm|$)|edificio[\s_\-]*a(?=[_\-\s]|$)|a1(?![0-9]))|mesh121|group67|group66|edificioa/i
       : building === 'B'
-        ? /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$))|mesh159|group77|group70|group69|edificiob|b1/i
+        ? /^(?:b(?=[_\-\s]|_mm|$)|edificio[\s_\-]*b(?=[_\-\s]|$)|b1(?![0-9]))|mesh159|group77|group70|group69|edificiob/i
         : building === 'C'
-          ? /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$))|mesh168|group82|group81|group80|edificioc|c1/i
+          ? /^(?:c(?=[_\-\s]|_mm|$)|edificio[\s_\-]*c(?=[_\-\s]|$)|c1(?![0-9]))|mesh168|group82|group81|group80|edificioc/i
           : building === 'D'
-            ? /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$))|mesh65|group37|group36|group35|edificiod|d1/i
+            ? /^(?:d(?=[_\-\s]|_mm|$)|edificio[\s_\-]*d(?=[_\-\s]|$)|d1(?![0-9]))|mesh65|group37|group36|group35|edificiod/i
             : building === 'E'
-              ? /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$))|edificioe|e1/i
+              ? /^(?:e(?=[_\-\s]|_mm|$)|edificio[\s_\-]*e(?=[_\-\s]|$)|e1(?![0-9]))|edificioe/i
               : building === 'F'
-                ? /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$))|edificiof|f1/i
+                ? /^(?:f(?=[_\-\s]|_mm|$)|edificio[\s_\-]*f(?=[_\-\s]|$)|f1(?![0-9]))|edificiof/i
                 : building === 'G'
-                  ? /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$))|edificiog|g1/i
-                  : /^$/;
+                  ? /^(?:g(?=[_\-\s]|_mm|$)|edificio[\s_\-]*g(?=[_\-\s]|$)|g1(?![0-9]))|edificiog/i
+                  : building === 'K'
+                    ? /^(?:k(?=[_\-\s]|_mm|$)|edificio[\s_\-]*k(?=[_\-\s]|$)|k1(?![0-9])|l(?!_?anexo)(?=[_\-\s]|_mm|$))|edificiok/i
+                    : building === 'L'
+                      ? /^(?:l_?anexo|edificio[\s_\-]*l(?=[_\-\s]|$)|l1(?![0-9]))|edificiol/i
+                      : /^[HJM]$/i.test(building)
+                        ? new RegExp(
+                            `^(?:${building.toLowerCase()}(?=[_\\-\\s]|_mm|$)|edificio[\\s_\\-]*${building.toLowerCase()}(?=[_\\-\\s]|$)|${building.toLowerCase()}1(?![0-9]))|edificio${building.toLowerCase()}`,
+                            'i'
+                          )
+                        : /^$/;
 
     return parentNode.getChildMeshes(false).filter(m => {
       const meta = (m.metadata as any)?.buildingGroup;
@@ -930,11 +1234,11 @@ export class BabylonSceneService implements OnDestroy {
     if (!building) {
       this.currentFocusedBuilding = null;
       this.clearBuildingHighlight();
-    this.clearAccessPortals();
+      this.clearAccessPortals();
       if (restoreCamera) {
         this.animateFocusOnBuildingInSede(null);
       } else {
-        this.buildingFocusAnimId++;
+        this.cameraAnimId++;
       }
       return;
     }
@@ -953,16 +1257,22 @@ export class BabylonSceneService implements OnDestroy {
 
     this.highlightedBuildingMeshes = meshes;
 
-    // Color temático distintivo para cada edificio
-    const glowColor = building === 'A'
-      ? new BABYLON.Color3(1.0, 0.45, 0.08)  // Naranja característico INACAP
-      : building === 'B'
-        ? new BABYLON.Color3(0.08, 0.75, 1.0) // Cian tecnológico
-        : building === 'D'
-          ? new BABYLON.Color3(0.85, 0.25, 0.85) // Violeta
-          : building === 'E'
-            ? new BABYLON.Color3(0.95, 0.75, 0.10) // Ámbar / Dorado
-            : new BABYLON.Color3(0.15, 0.88, 0.45); // Verde esmeralda
+    // Color temático distintivo para cada edificio (A-E sin cambios; F-M según color del edificio en Sede)
+    const glowColorMap: Partial<Record<BuildingId, BABYLON.Color3>> = {
+      A: new BABYLON.Color3(1.0, 0.45, 0.08),  // Naranja característico INACAP
+      B: new BABYLON.Color3(0.08, 0.75, 1.0),  // Cian tecnológico
+      C: new BABYLON.Color3(0.15, 0.88, 0.45), // Verde esmeralda
+      D: new BABYLON.Color3(0.85, 0.25, 0.85), // Violeta
+      E: new BABYLON.Color3(0.95, 0.75, 0.10), // Ámbar / Dorado
+      F: new BABYLON.Color3(0.22, 0.85, 0.98), // Celeste / Cian claro
+      G: new BABYLON.Color3(0.96, 0.72, 0.35), // Durazno / Ocre cálido
+      H: new BABYLON.Color3(0.98, 0.90, 0.32), // Amarillo
+      J: new BABYLON.Color3(0.58, 0.62, 0.96), // Lavanda / Azul violáceo
+      K: new BABYLON.Color3(0.94, 0.58, 0.68), // Rosa malva
+      L: new BABYLON.Color3(0.45, 0.90, 0.72), // Verde menta
+      M: new BABYLON.Color3(0.96, 0.52, 0.78), // Rosado
+    };
+    const glowColor = glowColorMap[building] ?? new BABYLON.Color3(0.15, 0.88, 0.45);
 
     // Capa de resplandor (HighlightLayer)
     if (!this.highlightLayer && this.scene) {
@@ -1008,12 +1318,12 @@ export class BabylonSceneService implements OnDestroy {
    * activa la rotación panorámica continua sin saltos ni cortes.
    */
   private animateFocusOnBuildingInSede(building: BuildingId | null, durationMs = 1000): void {
-    if (!this.camera || !this.scene) return;
+    if (!this.camera || !this.scene || this.isCameraTransitioning) return;
 
-    const animId = ++this.buildingFocusAnimId;
+    const animId = this.beginCameraAnimation(false);
 
     const startTarget = this.camera.target.clone();
-    const startRadius = this.baseRadius;
+    const startRadius = this.camera.radius;
 
     let endTarget: BABYLON.Vector3;
     let endRadius: number;
@@ -1027,27 +1337,19 @@ export class BabylonSceneService implements OnDestroy {
       endRadius = this.defaultSedeRadius;
     }
 
-    const startTime = performance.now();
-
-    const step = () => {
-      if (animId !== this.buildingFocusAnimId || !this.camera) return;
-
-      const elapsed = performance.now() - startTime;
-      const t = Math.min(elapsed / durationMs, 1);
-      const eased = 1 - Math.pow(1 - t, 3); // ease-out cubic
-
+    void this.runSceneAnimation(animId, durationMs, (progress) => {
+      if (!this.camera) return;
+      const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
       this.camera.target = BABYLON.Vector3.Lerp(startTarget, endTarget, eased);
-      this.baseRadius = startRadius + (endRadius - startRadius) * eased;
-
-      if (t < 1) {
-        requestAnimationFrame(step);
-      } else {
+      this.camera.radius = startRadius + (endRadius - startRadius) * eased;
+      this.baseRadius = this.camera.radius;
+    }, (completed) => {
+      if (completed && this.camera) {
         this.camera.target = endTarget.clone();
+        this.camera.radius = endRadius;
         this.baseRadius = endRadius;
       }
-    };
-
-    requestAnimationFrame(step);
+    });
   }
 
   /**
@@ -1104,9 +1406,9 @@ export class BabylonSceneService implements OnDestroy {
   private async animateTransitionToSede(
     outgoingRoot: BABYLON.TransformNode | null,
     incomingRoot: BABYLON.TransformNode,
-    originBuilding: BuildingId
+    originBuilding: BuildingId,
+    animId: number
   ): Promise<void> {
-    this.buildingFocusAnimId++;
     this.currentFocusedBuilding = null;
     this.clearBuildingHighlight();
     this.clearAccessPortals();
@@ -1116,82 +1418,130 @@ export class BabylonSceneService implements OnDestroy {
     }
 
     const buildingCenter = this.getBuildingCenterInSede(incomingRoot, originBuilding);
+    const shiftX = buildingCenter.x;
+    const shiftZ = buildingCenter.z;
 
     const incomingMeshes = incomingRoot.getChildMeshes(false);
     const outgoingMeshes = outgoingRoot ? outgoingRoot.getChildMeshes(false) : [];
 
-    incomingMeshes.forEach(m => { m.visibility = 0; });
-    outgoingMeshes.forEach(m => { m.visibility = 1; });
+    const baseIncomingX = incomingRoot.position.x;
+    const baseIncomingY = incomingRoot.position.y;
+    const baseIncomingZ = incomingRoot.position.z;
+    const outgoingBaseScale = outgoingRoot ? outgoingRoot.scaling.clone() : new BABYLON.Vector3(1, 1, 1);
+
+    // Posicionar la Sede alineando el edificio de origen en (0, 0, 0) donde está el interior saliente
+    incomingRoot.position.x = baseIncomingX - shiftX;
+    incomingRoot.position.z = baseIncomingZ - shiftZ;
+    if (this.urbanContextRoot) {
+      this.urbanContextRoot.position.set(-shiftX, 0, -shiftZ);
+    }
     this.setUrbanContextVisible(true);
 
-    const startTarget = buildingCenter.clone();
-    startTarget.y = 0;
+    incomingMeshes.forEach(m => { m.visibility = 0; });
+    outgoingMeshes.forEach(m => { m.visibility = 1; });
 
-    const startRadius = Math.min(this.camera.radius, 22);
+    const startTarget = this.camera.target.clone();
+    const startRadius = this.camera.radius;
+    const startAlpha  = this.camera.alpha;
+    const startBeta   = this.camera.beta;
+
+    const endTarget   = BABYLON.Vector3.Zero();
     const endRadius   = 210;
+    const endAlpha    = -Math.PI / 2;
+    const endBeta     = 1.18;
+    const diveRadius  = Math.min(36, Math.max(startRadius + 4, 30));
+    const deltaAlpha  = this.shortestAngleDelta(startAlpha, endAlpha);
 
-    const startAlpha = this.camera.alpha;
-    const startBeta  = this.camera.beta;
-    const endAlpha   = -Math.PI / 2;
-    const endBeta    = 1.18;
-    const endTarget  = BABYLON.Vector3.Zero();
+    const DURATION_MS = 1500;
+    const P_EXIT = 0.48; // Disolución interior -> inmersión en Sede; luego retroceso aéreo simétrico
 
-    this.camera.setTarget(startTarget);
-    this.camera.radius = startRadius;
+    const easeInOutCubic = (t: number) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const easeInOutQuad = (t: number) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
-    const duration = 1400;
-    const startTime = performance.now();
+    const completed = await this.runSceneAnimation(animId, DURATION_MS, (progress) => {
+      if (!this.camera) return;
 
-    await new Promise<void>(resolve => {
-      const step = () => {
-        const elapsed = performance.now() - startTime;
-        const progress = Math.min(elapsed / duration, 1);
-
-        const eased = progress < 0.5
-          ? 4 * progress * progress * progress
-          : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-
-        if (this.camera) {
-          this.camera.target = BABYLON.Vector3.Lerp(startTarget, endTarget, eased);
-          this.camera.radius = startRadius + (endRadius - startRadius) * eased;
-          this.camera.alpha  = startAlpha + (endAlpha - startAlpha) * eased;
-          this.camera.beta   = startBeta + (endBeta - startBeta) * eased;
-          this.baseRadius    = this.camera.radius;
+      if (progress <= P_EXIT) {
+        const t = easeInOutQuad(progress / P_EXIT);
+        if (incomingRoot && !incomingRoot.isDisposed()) {
+          incomingRoot.position.x = baseIncomingX - shiftX;
+          incomingRoot.position.z = baseIncomingZ - shiftZ;
+        }
+        if (this.urbanContextRoot) {
+          this.urbanContextRoot.position.set(-shiftX, 0, -shiftZ);
         }
 
-        const outVis = Math.max(0, 1 - progress * 1.5);
-        const inVis  = Math.min(1, progress * 1.3);
-        outgoingMeshes.forEach(m => { m.visibility = outVis; });
-        incomingMeshes.forEach(m => { m.visibility = inVis; });
+        this.camera.target = BABYLON.Vector3.Lerp(startTarget, endTarget, t);
+        this.camera.radius = startRadius + (diveRadius - startRadius) * t;
+        this.camera.alpha  = startAlpha + deltaAlpha * 0.25 * t;
+        this.camera.beta   = startBeta + (endBeta - startBeta) * 0.25 * t;
+        this.baseRadius    = this.camera.radius;
 
-        if (progress < 1) {
-          requestAnimationFrame(step);
-        } else {
-          incomingMeshes.forEach(m => { m.visibility = 1; });
-          outgoingRoot?.dispose(false, true);
-          this.clearGuideArrows();
-          if (this.camera) {
-            this.camera.setTarget(endTarget);
-            this.camera.radius = endRadius;
-            this.camera.alpha  = endAlpha;
-            this.camera.beta   = endBeta;
-            this.baseRadius    = endRadius;
-            this.zoomTime      = 0;
-          }
-          resolve();
+        const outVis = Math.max(0, 1 - t * 1.35);
+        const inVis  = Math.min(1, t * 1.35);
+        outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outVis; });
+        incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = inVis; });
+
+        const scaleFactor = 1.0 - 0.06 * t;
+        if (outgoingRoot && !outgoingRoot.isDisposed()) {
+          outgoingRoot.scaling.set(
+            outgoingBaseScale.x * scaleFactor,
+            outgoingBaseScale.y * scaleFactor,
+            outgoingBaseScale.z * scaleFactor
+          );
         }
-      };
+      } else {
+        const t = easeInOutCubic((progress - P_EXIT) / (1 - P_EXIT));
+        const curShiftX = shiftX * (1 - t);
+        const curShiftZ = shiftZ * (1 - t);
 
-      requestAnimationFrame(step);
+        if (incomingRoot && !incomingRoot.isDisposed()) {
+          incomingRoot.position.x = baseIncomingX - curShiftX;
+          incomingRoot.position.z = baseIncomingZ - curShiftZ;
+        }
+        if (this.urbanContextRoot) {
+          this.urbanContextRoot.position.set(-curShiftX, 0, -curShiftZ);
+        }
+
+        this.camera.target = endTarget.clone();
+        this.camera.radius = diveRadius + (endRadius - diveRadius) * t;
+        this.camera.alpha  = startAlpha + deltaAlpha * (0.25 + 0.75 * t);
+        this.camera.beta   = startBeta + (endBeta - startBeta) * (0.25 + 0.75 * t);
+        this.baseRadius    = this.camera.radius;
+
+        outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = 0; });
+        incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = 1; });
+      }
     });
+
+    if (this.urbanContextRoot) {
+      this.urbanContextRoot.position.set(0, 0, 0);
+    }
+    if (incomingRoot && !incomingRoot.isDisposed()) {
+      incomingRoot.position.x = baseIncomingX;
+      incomingRoot.position.y = baseIncomingY;
+      incomingRoot.position.z = baseIncomingZ;
+      incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = 1; });
+    }
+    outgoingRoot?.dispose(false, true);
+    this.clearGuideArrows();
+
+    if (completed && this.camera) {
+      this.camera.setTarget(endTarget);
+      this.camera.radius = endRadius;
+      this.camera.alpha  = this.normalizeAngle(endAlpha);
+      this.camera.beta   = endBeta;
+      this.baseRadius    = endRadius;
+      this.zoomTime      = 0;
+    }
   }
 
   private async animateTransitionFromSede(
     outgoingRoot: BABYLON.TransformNode | null,
     incomingRoot: BABYLON.TransformNode,
-    targetBuilding: BuildingId
+    targetBuilding: BuildingId,
+    animId: number
   ): Promise<void> {
-    this.buildingFocusAnimId++;
     this.currentFocusedBuilding = null;
     this.clearBuildingHighlight();
     this.clearAccessPortals();
@@ -1202,7 +1552,7 @@ export class BabylonSceneService implements OnDestroy {
 
     const buildingCenter = outgoingRoot
       ? this.getBuildingCenterInSede(outgoingRoot, targetBuilding)
-      : (this.buildingCentersInSede[targetBuilding] || new BABYLON.Vector3(31.2, 11.6, 25.5));
+      : (this.buildingCentersInSede[targetBuilding] || new BABYLON.Vector3(31.2, 0, 25.5));
 
     const bldDef = this.buildingRegistry.getBuilding(targetBuilding);
 
@@ -1222,7 +1572,6 @@ export class BabylonSceneService implements OnDestroy {
     });
 
     const outgoingStartX = outgoingRoot ? outgoingRoot.position.x : 0;
-    const outgoingStartY = outgoingRoot ? outgoingRoot.position.y : 0;
     const outgoingStartZ = outgoingRoot ? outgoingRoot.position.z : 0;
 
     const shiftX = buildingCenter.x;
@@ -1230,108 +1579,101 @@ export class BabylonSceneService implements OnDestroy {
 
     const startTarget = this.camera.target.clone();
     const startRadius = this.camera.radius;
-    const endRadius   = bldDef?.cameraRadius ?? (targetBuilding === 'B' ? 36.4 : 28);
-    const diveRadius  = Math.min(34.0, endRadius + 4.0);
+    const startAlpha  = this.camera.alpha;
+    const startBeta   = this.camera.beta;
 
-    const startAlpha = this.camera.alpha;
-    const startBeta  = this.camera.beta;
-    const endAlpha   = bldDef?.cameraBaseAlpha ?? (Math.PI / 4);
-    const endBeta    = Math.PI / 3;
+    const endTarget   = BABYLON.Vector3.Zero();
+    const endRadius   = bldDef?.cameraRadius ?? (targetBuilding === 'B' ? 36.4 : 28);
+    const diveRadius  = Math.min(36, Math.max(endRadius + 6, 30));
+    const endAlpha    = bldDef?.cameraBaseAlpha ?? (Math.PI / 4);
+    const endBeta     = Math.PI / 3;
+    const deltaAlpha  = this.shortestAngleDelta(startAlpha, endAlpha);
 
     const incomingBaseScale = incomingRoot.scaling.clone();
     const baseIncomingY = incomingRoot.position.y;
 
-    const duration = 1800;
+    const DURATION_MS = 1500;
     const P_DIVE = 0.52; // Momento de llegada al edificio exterior e inicio de revelación interior
-    const startTime = performance.now();
 
     const easeInOutCubic = (t: number) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     const easeInOutQuad = (t: number) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
-    await new Promise<void>(resolve => {
-      const step = () => {
-        const elapsed = performance.now() - startTime;
-        const progress = Math.min(elapsed / duration, 1);
+    const completed = await this.runSceneAnimation(animId, DURATION_MS, (progress) => {
+      if (!this.camera) return;
 
-        if (progress <= P_DIVE) {
-          // ── Fase 1: Vuelo aéreo directo hacia el edificio seleccionado en la Sede ──
-          // La maqueta de la sede se alinea suavemente al centro (0, 0, 0) donde se ubicará el piso interior
-          const t = easeInOutCubic(progress / P_DIVE);
-          if (outgoingRoot && !outgoingRoot.isDisposed()) {
-            outgoingRoot.position.x = outgoingStartX - shiftX * t;
-            outgoingRoot.position.z = outgoingStartZ - shiftZ * t;
-          }
-          if (this.camera) {
-            // El objetivo de la cámara rastrea el centro del edificio en todo momento
-            const curTargetX = buildingCenter.x * (1 - t);
-            const curTargetZ = buildingCenter.z * (1 - t);
-            this.camera.target = new BABYLON.Vector3(curTargetX, (buildingCenter.y || 0) * (1 - t), curTargetZ);
-            this.camera.radius = startRadius + (diveRadius - startRadius) * t;
-            this.camera.alpha  = startAlpha + (endAlpha - startAlpha) * t;
-            this.camera.beta   = startBeta + (endBeta - startBeta) * t;
-            this.baseRadius    = this.camera.radius;
-          }
-          outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = 1; });
-          incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = 0; });
-        } else {
-          // ── Fase 2: Inmersión en el edificio — la maqueta exterior se disuelve y revela el piso interior ──
-          // El edificio está perfectamente en (0, 0, 0) y el piso interior está exactamente en (0, 0, 0).
-          // La cámara permanece anclada al centro (0, 0, 0) frente al modelo, sin desplazarse a espaldas ni lejos.
-          const t = easeInOutQuad((progress - P_DIVE) / (1 - P_DIVE));
-          if (outgoingRoot && !outgoingRoot.isDisposed()) {
-            outgoingRoot.position.x = outgoingStartX - shiftX;
-            outgoingRoot.position.z = outgoingStartZ - shiftZ;
-          }
-          if (this.camera) {
-            this.camera.target = BABYLON.Vector3.Zero();
-            this.camera.radius = diveRadius + (endRadius - diveRadius) * t;
-            this.camera.alpha  = endAlpha;
-            this.camera.beta   = endBeta;
-            this.baseRadius    = this.camera.radius;
-          }
-
-          const outVis = Math.max(0, 1 - t * 1.35);
-          const inVis  = Math.min(1, t * 1.35);
-
-          outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outVis; });
-          incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = inVis; });
-
-          // Expansión suave del piso interior (0.94 -> 1.0) para emerger dentro del volumen del edificio
-          const scaleFactor = 0.94 + 0.06 * t;
-          if (incomingRoot && !incomingRoot.isDisposed()) {
-            incomingRoot.scaling = new BABYLON.Vector3(
-              incomingBaseScale.x * scaleFactor,
-              incomingBaseScale.y * scaleFactor,
-              incomingBaseScale.z * scaleFactor
-            );
-          }
+      if (progress <= P_DIVE) {
+        const t = easeInOutCubic(progress / P_DIVE);
+        if (outgoingRoot && !outgoingRoot.isDisposed()) {
+          outgoingRoot.position.x = outgoingStartX - shiftX * t;
+          outgoingRoot.position.z = outgoingStartZ - shiftZ * t;
+        }
+        if (this.urbanContextRoot) {
+          this.urbanContextRoot.position.set(-shiftX * t, 0, -shiftZ * t);
         }
 
-        if (progress < 1) {
-          requestAnimationFrame(step);
-        } else {
-          targetBuildingMeshes.forEach(m => { if (!m.isDisposed()) m.renderOverlay = false; });
-          incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = 1; });
-          if (incomingRoot && !incomingRoot.isDisposed()) {
-            incomingRoot.scaling = incomingBaseScale.clone();
-            incomingRoot.position.y = baseIncomingY;
-          }
-          this.setUrbanContextVisible(false);
-          outgoingRoot?.dispose(false, true);
-          this.clearGuideArrows();
-          if (this.camera) {
-            this.camera.setTarget(BABYLON.Vector3.Zero());
-            this.camera.radius = endRadius;
-            this.camera.alpha  = endAlpha;
-            this.camera.beta   = endBeta;
-            this.baseRadius    = endRadius;
-          }
-          resolve();
-        }
-      };
+        this.camera.target = BABYLON.Vector3.Lerp(startTarget, endTarget, t);
+        this.camera.radius = startRadius + (diveRadius - startRadius) * t;
+        this.camera.alpha  = startAlpha + deltaAlpha * 0.85 * t;
+        this.camera.beta   = startBeta + (endBeta - startBeta) * 0.85 * t;
+        this.baseRadius    = this.camera.radius;
 
-      requestAnimationFrame(step);
+        outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = 1; });
+        incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = 0; });
+      } else {
+        const t = easeInOutQuad((progress - P_DIVE) / (1 - P_DIVE));
+        if (outgoingRoot && !outgoingRoot.isDisposed()) {
+          outgoingRoot.position.x = outgoingStartX - shiftX;
+          outgoingRoot.position.z = outgoingStartZ - shiftZ;
+        }
+        if (this.urbanContextRoot) {
+          this.urbanContextRoot.position.set(-shiftX, 0, -shiftZ);
+        }
+
+        this.camera.target = endTarget.clone();
+        this.camera.radius = diveRadius + (endRadius - diveRadius) * t;
+        this.camera.alpha  = startAlpha + deltaAlpha * (0.85 + 0.15 * t);
+        this.camera.beta   = startBeta + (endBeta - startBeta) * (0.85 + 0.15 * t);
+        this.baseRadius    = this.camera.radius;
+
+        const outVis = Math.max(0, 1 - t * 1.35);
+        const inVis  = Math.min(1, t * 1.35);
+
+        outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outVis; });
+        incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = inVis; });
+
+        const scaleFactor = 0.94 + 0.06 * t;
+        if (incomingRoot && !incomingRoot.isDisposed()) {
+          incomingRoot.scaling = new BABYLON.Vector3(
+            incomingBaseScale.x * scaleFactor,
+            incomingBaseScale.y * scaleFactor,
+            incomingBaseScale.z * scaleFactor
+          );
+        }
+      }
     });
+
+    targetBuildingMeshes.forEach(m => { if (!m.isDisposed()) m.renderOverlay = false; });
+    incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = 1; });
+    if (incomingRoot && !incomingRoot.isDisposed()) {
+      incomingRoot.scaling = incomingBaseScale.clone();
+      incomingRoot.position.y = baseIncomingY;
+    }
+    if (this.urbanContextRoot) {
+      this.urbanContextRoot.position.set(0, 0, 0);
+    }
+    if (completed) {
+      this.setUrbanContextVisible(false);
+    }
+    outgoingRoot?.dispose(false, true);
+    this.clearGuideArrows();
+
+    if (completed && this.camera) {
+      this.camera.setTarget(endTarget);
+      this.camera.radius = endRadius;
+      this.camera.alpha  = this.normalizeAngle(endAlpha);
+      this.camera.beta   = endBeta;
+      this.baseRadius    = endRadius;
+    }
   }
 
   public async loadModel(modelName: string, building: BuildingId | boolean = 'A'): Promise<void> {
@@ -1345,6 +1687,12 @@ export class BabylonSceneService implements OnDestroy {
       return;
     }
 
+    this.activeTransitionId++;
+    this.isCameraTransitioning = false;
+    this.beginCameraAnimation(false);
+    if (this.urbanContextRoot) {
+      this.urbanContextRoot.position.set(0, 0, 0);
+    }
     this.currentFloorModel = modelName;
     this.currentBuilding = buildingId;
     this.clearBuildingHighlight();
@@ -1595,6 +1943,9 @@ export class BabylonSceneService implements OnDestroy {
     const isSameModel = modelName === this.currentFloorModel && buildingId === this.currentBuilding && this.modelRoot !== null;
     if (isSameModel) return;
 
+    const transitionId = ++this.activeTransitionId;
+    const animId = this.beginCameraAnimation(true);
+
     // Capturar el estado ANTERIOR antes de sobrescribir
     const prevBuilding = this.currentBuilding;
     const prevFloor    = this.currentFloorModel;
@@ -1605,282 +1956,507 @@ export class BabylonSceneService implements OnDestroy {
     this.currentBuilding   = buildingId;
     this.clearBuildingHighlight();
     this.clearAccessPortals();
-
     this.clearDestinationMarker();
 
     // El modelo saliente se conserva vivo durante la animación
     const outgoingRoot = this.modelRoot;
     this.modelRoot = null;
 
-    // Cargar el nuevo modelo (centrado, materiales aplicados)
-    const incomingRoot = await this.buildModelRoot(modelName, buildingId);
-    if (!incomingRoot) {
-      outgoingRoot?.dispose(false, true);
-      this.clearGuideArrows();
-      return;
-    }
-
-    if (this.modelRoot && this.modelRoot !== incomingRoot) {
-      this.modelRoot.dispose(false, true);
-    }
-    this.modelRoot = incomingRoot;
-
-    // ── Ocultar el escenario urbano al entrar a pisos interiores ──
-    this.setUrbanContextVisible(isSede);
-
-    // ── Transición especial hacia la SEDE (Zoom-out desde el edificio de origen) ──
-    if (isSede && !wasSede && (prevBuilding === 'A' || prevBuilding === 'B' || prevBuilding === 'C' || prevBuilding === 'D' || prevBuilding === 'E')) {
-      await this.animateTransitionToSede(outgoingRoot, incomingRoot, prevBuilding);
-      return;
-    }
-
-    // ── Transición especial desde la SEDE hacia un edificio (Zoom-in hacia el pasillo) ──
-    if (wasSede && !isSede && (buildingId === 'A' || buildingId === 'B' || buildingId === 'C' || buildingId === 'D' || buildingId === 'E')) {
-      await this.animateTransitionFromSede(outgoingRoot, incomingRoot, buildingId);
-      return;
-    }
-
-    // ── Preparar animación: Unión por Punto de Conexión o Elevador Vertical ──
-    const isLateral = direction === 'left' || direction === 'right' || direction === 'lateral-right' || direction === 'lateral-left';
-
-    const OFFSET_Y = 26;
-    const GAP_Y    = 4.2;
-
-    const incomingBaseY = incomingRoot.position.y;
-    const outgoingBaseY = outgoingRoot ? outgoingRoot.position.y : 0;
-    const incomingBaseX = incomingRoot.position.x;
-    const outgoingBaseX = outgoingRoot ? outgoingRoot.position.x : 0;
-    const incomingBaseZ = incomingRoot.position.z;
-    const outgoingBaseZ = outgoingRoot ? outgoingRoot.position.z : 0;
-
-    // Dirección física entre los edificios basada en el registro del campus
-    let dirX = 1;
-    let dirZ = 0;
-
-    if (isLateral) {
-      const bldPrev = this.buildingRegistry.getBuilding(prevBuilding);
-      const bldNext = this.buildingRegistry.getBuilding(buildingId);
-
-      if (bldPrev && bldNext && prevBuilding !== buildingId) {
-        const rawDx = bldNext.center.x - bldPrev.center.x;
-        const rawDz = bldNext.center.z - bldPrev.center.z;
-        const rawDist = Math.hypot(rawDx, rawDz);
-        if (rawDist > 1.0) {
-          dirX = rawDx / rawDist;
-          dirZ = rawDz / rawDist;
-        }
-      } else if (connectorOut && connectorIn) {
-        const rawDx = connectorOut.x - connectorIn.x;
-        const rawDz = connectorOut.z - connectorIn.z;
-        const rawDist = Math.hypot(rawDx, rawDz);
-        if (rawDist > 0.1) {
-          dirX = rawDx / rawDist;
-          dirZ = rawDz / rawDist;
-        }
-      } else {
-        const sign = (direction === 'right' || direction === 'lateral-right') ? 1 : -1;
-        dirX = sign;
-        dirZ = 0;
+    try {
+      // Cargar el nuevo modelo (centrado, materiales aplicados)
+      const incomingRoot = await this.buildModelRoot(modelName, buildingId);
+      if (this.activeTransitionId !== transitionId) {
+        incomingRoot?.dispose(false, true);
+        outgoingRoot?.dispose(false, true);
+        return;
       }
-    }
+      if (!incomingRoot) {
+        outgoingRoot?.dispose(false, true);
+        this.clearGuideArrows();
+        return;
+      }
 
-    // Separación física estricta entre centros de edificios para evitar cualquier solapamiento
-    // Cada edificio tiene un radio envolvente de ~13-14 unidades; con 36 unidades de separación
-    // los volúmenes 3D nunca se intersectan y se alinean limpiamente lado a lado.
-    const TARGET_SEPARATION = 36.0;
-    const EXTRA_APPROACH    = 24.0;
+      if (this.modelRoot && this.modelRoot !== incomingRoot) {
+        this.modelRoot.dispose(false, true);
+      }
+      this.modelRoot = incomingRoot;
 
-    // Posición acoplada al lado del edificio actual (sin superposición)
-    const dockX = incomingBaseX + dirX * TARGET_SEPARATION;
-    const dockZ = incomingBaseZ + dirZ * TARGET_SEPARATION;
+      // ── Ocultar el escenario urbano al entrar a pisos interiores ──
+      this.setUrbanContextVisible(isSede);
 
-    // Posición inicial exterior desde donde se desplaza el nuevo mapa hacia adentro
-    const startX = dockX + dirX * EXTRA_APPROACH;
-    const startZ = dockZ + dirZ * EXTRA_APPROACH;
+      // ── Transición especial hacia la SEDE (Zoom-out simétrico desde el edificio de origen) ──
+      if (isSede && !wasSede && /^[A-HJ-M]$/i.test(prevBuilding)) {
+        await this.animateTransitionToSede(outgoingRoot, incomingRoot, prevBuilding, animId);
+        return;
+      }
 
-    // Destino exterior hacia donde el nuevo modelo empuja al edificio saliente
-    const exitX = outgoingBaseX - dirX * (TARGET_SEPARATION + EXTRA_APPROACH);
-    const exitZ = outgoingBaseZ - dirZ * (TARGET_SEPARATION + EXTRA_APPROACH);
+      // ── Transición especial desde la SEDE hacia un edificio (Zoom-in simétrico hacia el pasillo) ──
+      if (wasSede && !isSede && /^[A-HJ-M]$/i.test(buildingId)) {
+        await this.animateTransitionFromSede(outgoingRoot, incomingRoot, buildingId, animId);
+        this.clearAccessPortals();
+        this.renderAccessPortals(buildingId, modelName);
+        return;
+      }
 
-    let incomingStartY = incomingBaseY;
-    let meetY = incomingBaseY;
-    let outgoingExitY = outgoingBaseY;
+      // ── Preparar animación: Unión por Accesos (Horizontal) o Elevador Vertical ──
+      const isLateral = direction === 'left' || direction === 'right' || direction === 'lateral-right' || direction === 'lateral-left';
 
-    if (isLateral) {
-      incomingRoot.position.x = startX;
-      incomingRoot.position.z = startZ;
-      incomingRoot.position.y = incomingBaseY;
-    } else {
-      incomingStartY = direction === 'up' ? incomingBaseY + OFFSET_Y : incomingBaseY - OFFSET_Y;
-      meetY          = direction === 'up' ? outgoingBaseY + GAP_Y   : outgoingBaseY - GAP_Y;
-      outgoingExitY  = direction === 'up' ? outgoingBaseY - OFFSET_Y : outgoingBaseY + OFFSET_Y;
+      const OFFSET_Y = 26;
+      const GAP_Y    = 4.2;
 
-      incomingRoot.position.x = incomingBaseX;
-      incomingRoot.position.z = incomingBaseZ;
-      incomingRoot.position.y = incomingStartY;
-    }
+      const incomingBaseY = incomingRoot.position.y;
+      const outgoingBaseY = outgoingRoot ? outgoingRoot.position.y : 0;
+      const incomingBaseX = incomingRoot.position.x;
+      const outgoingBaseX = outgoingRoot ? outgoingRoot.position.x : 0;
+      const incomingBaseZ = incomingRoot.position.z;
+      const outgoingBaseZ = outgoingRoot ? outgoingRoot.position.z : 0;
 
-    const incomingMeshes = incomingRoot.getChildMeshes(false);
-    const outgoingMeshes = outgoingRoot ? outgoingRoot.getChildMeshes(false) : [];
-    const arrowMeshes    = this.guideArrowMeshes.slice();
-
-    incomingMeshes.forEach(m => { m.visibility = 0; });
-
-    // ── Animación en 3 etapas: Deslizar desde fuera -> Encajar -> Desplazar modelo anterior ──
-    const DURATION_MS = 2400;
-    const P1 = 0.40; // fin de etapa 1 (~960ms): Deslizarse desde fuera y acoplarse lado a lado
-    const P2 = 0.48; // fin de etapa 2 (~1152ms, micro-pausa de contacto en el umbral)
-
-    const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
-    const easeInOutQuad = (t: number): number =>
-      t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-
-    const startTime = performance.now();
-
-    await new Promise<void>(resolve => {
-      const step = () => {
-        const elapsed = performance.now() - startTime;
-        const raw     = Math.min(elapsed / DURATION_MS, 1);
-
-        let incomingX: number;
-        let incomingZ: number;
-        let outgoingX: number;
-        let outgoingZ: number;
-        let incomingY: number;
-        let outgoingY: number;
-        let incomingAlpha: number;
-        let outgoingAlpha: number;
-
-        if (isLateral) {
-          if (raw <= P1) {
-            // Fase 1: Desplazarse desde fuera hacia el punto de conexión hasta encajar
-            const t = easeOutCubic(raw / P1);
-            incomingX     = startX + (dockX - startX) * t;
-            incomingZ     = startZ + (dockZ - startZ) * t;
-            incomingY     = incomingBaseY;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY;
-            incomingAlpha = Math.min(1, t * 2.2);
-            outgoingAlpha = 1;
-          } else if (raw <= P2) {
-            // Fase 2: Micro-pausa de encaje en el umbral
-            incomingX     = dockX;
-            incomingZ     = dockZ;
-            incomingY     = incomingBaseY;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY;
-            incomingAlpha = 1;
-            outgoingAlpha = 1;
-          } else {
-            // Fase 3: Desplazamiento simultáneo (el nuevo avanza al centro y empuja al anterior hacia afuera)
-            const localProgress = (raw - P2) / (1 - P2);
-            const tDisplace     = easeInOutQuad(localProgress);
-
-            incomingX     = dockX + (incomingBaseX - dockX) * tDisplace;
-            incomingZ     = dockZ + (incomingBaseZ - dockZ) * tDisplace;
-            incomingY     = incomingBaseY;
-
-            outgoingX     = outgoingBaseX + (exitX - outgoingBaseX) * tDisplace;
-            outgoingZ     = outgoingBaseZ + (exitZ - outgoingBaseZ) * tDisplace;
-            outgoingY     = outgoingBaseY;
-
-            incomingAlpha = 1;
-            outgoingAlpha = Math.max(0, 1 - localProgress * 1.35);
-          }
-        } else {
-          // Transición vertical de pisos (mismo edificio)
-          if (raw <= P1) {
-            const t = easeOutCubic(raw / P1);
-            incomingX     = incomingBaseX;
-            incomingZ     = incomingBaseZ;
-            incomingY     = incomingStartY + (meetY - incomingStartY) * t;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY;
-            incomingAlpha = Math.min(1, t * 1.25);
-            outgoingAlpha = 1;
-          } else if (raw <= P2) {
-            incomingX     = incomingBaseX;
-            incomingZ     = incomingBaseZ;
-            incomingY     = meetY;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY;
-            incomingAlpha = 1;
-            outgoingAlpha = 1;
-          } else {
-            const localProgress = (raw - P2) / (1 - P2);
-            const tExit         = easeInOutQuad(localProgress);
-
-            incomingX     = incomingBaseX;
-            incomingZ     = incomingBaseZ;
-            incomingY     = meetY + (incomingBaseY - meetY) * localProgress;
-            outgoingX     = outgoingBaseX;
-            outgoingZ     = outgoingBaseZ;
-            outgoingY     = outgoingBaseY + (outgoingExitY - outgoingBaseY) * tExit;
-            incomingAlpha = 1;
-            outgoingAlpha = Math.max(0, 1 - localProgress);
-          }
+      // Resolver conectores efectivos (propios o fallback geométrico) para unir edificios por sus accesos
+      const resolveConnectorFallback = (fromBld: BuildingId, toBld: BuildingId, floorRef: string) => {
+        const pNum = (floorRef || '').replace(/\D/g, '') || '1';
+        if (fromBld === 'A' && toBld === 'B') {
+          return {
+            x: pNum === '3' ? 11.55 : pNum === '2' ? 11.60 : 11.65,
+            y: pNum === '3' ? 0.86 : pNum === '2' ? 0.41 : 0.05,
+            z: pNum === '3' ? -0.11 : pNum === '2' ? 0.51 : 0.64
+          };
         }
-
-        if (incomingRoot && !incomingRoot.isDisposed()) {
-          incomingRoot.position.x = incomingX;
-          incomingRoot.position.y = incomingY;
-          incomingRoot.position.z = incomingZ;
+        if (fromBld === 'B' && toBld === 'A') {
+          return {
+            x: pNum === '3' ? -0.10 : pNum === '2' ? -3.50 : -5.20,
+            y: pNum === '3' ? 0.86 : pNum === '2' ? 0.41 : 0.05,
+            z: pNum === '3' ? -8.70 : pNum === '2' ? -2.70 : -1.90
+          };
         }
-        if (outgoingRoot && !outgoingRoot.isDisposed()) {
-          outgoingRoot.position.x = outgoingX;
-          outgoingRoot.position.y = outgoingY;
-          outgoingRoot.position.z = outgoingZ;
-        }
-
-        incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = incomingAlpha; });
-        outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
-        arrowMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
-
-        if (raw < 1) {
-          requestAnimationFrame(step);
-        } else {
-          // Finalizar transición en el estado exacto
-          if (incomingRoot && !incomingRoot.isDisposed()) {
-            incomingRoot.position.x = incomingBaseX;
-            incomingRoot.position.y = incomingBaseY;
-            incomingRoot.position.z = incomingBaseZ;
-            incomingRoot.getChildMeshes(false).forEach(m => { m.visibility = 1; });
-          }
-          this.clearGuideArrows();
-          outgoingRoot?.dispose(false, true);
-          resolve();
-        }
+        if (fromBld === 'C' && toBld === 'D') return { x: -2.40, y: 0.05, z: -2.20 };
+        if (fromBld === 'D' && toBld === 'C') return { x: -0.05, y: 0.05, z: 11.10 };
+        if (fromBld === 'C' && toBld === 'E') return { x: -3.16034, y: 0.14691, z: 1.64631 };
+        if (fromBld === 'E' && toBld === 'C') return { x: -10.25782, y: 0.28873, z: 0.55078 };
+        return undefined;
       };
 
-      requestAnimationFrame(step);
-    });
+      // Estado inicial y destino de cámara (calculado antes para sincronizar giros de acople 180°)
+      const camStartTarget = this.camera ? this.camera.target.clone() : BABYLON.Vector3.Zero();
+      const camStartRadius = this.camera ? this.camera.radius : 28;
+      const camStartAlpha  = this.camera ? this.camera.alpha : Math.PI / 4;
+      const camStartBeta   = this.camera ? this.camera.beta : Math.PI / 3;
 
-    // ── Recentrar cámara al modelo de piso interior tras la animación ────────
-    if (this.camera) {
-      if (isSede) {
-        this.camera.setTarget(BABYLON.Vector3.Zero());
-        this.camera.radius = 210;
-        this.camera.alpha  = -Math.PI / 2;
-        this.camera.beta   = 1.18;
-        this.baseRadius    = 210;
-        this.zoomTime      = 0;
-      } else {
-        const bldDef = this.buildingRegistry.getBuilding(buildingId);
-        this.camera.setTarget(BABYLON.Vector3.Zero());
-        this.camera.radius = bldDef?.cameraRadius ?? (buildingId === 'B' ? 36.4 : 28);
-        this.camera.alpha  = bldDef?.cameraBaseAlpha ?? (Math.PI / 4);
-        this.camera.beta   = Math.PI / 3;
-        this.baseRadius    = this.camera.radius;
+      const bldDef = this.buildingRegistry.getBuilding(buildingId);
+      const camEndTarget = BABYLON.Vector3.Zero();
+      const camEndRadius = isSede ? 210 : (bldDef?.cameraRadius ?? (buildingId === 'B' ? 36.4 : 28));
+      const camEndAlpha  = isSede ? -Math.PI / 2 : (bldDef?.cameraBaseAlpha ?? (Math.PI / 4));
+      const camEndBeta   = isSede ? 1.18 : Math.PI / 3;
+      const camDeltaAlpha = this.shortestAngleDelta(camStartAlpha, camEndAlpha);
+
+      const effOut = isLateral ? (connectorOut ?? resolveConnectorFallback(prevBuilding, buildingId, prevFloor)) : undefined;
+      const effIn  = isLateral ? (connectorIn  ?? resolveConnectorFallback(buildingId, prevBuilding, modelName)) : undefined;
+
+      const rotateXZ = (x: number, z: number, yaw: number) => {
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        return { x: x * c + z * s, z: -x * s + z * c };
+      };
+
+      // Calcular el ángulo de acople (dockYaw) según la unión real en el campus o por menor solapamiento
+      let dockYaw = 0;
+      if (isLateral) {
+        const piSynced = camDeltaAlpha >= 0 ? Math.PI : -Math.PI;
+        if (prevBuilding === 'A' && buildingId === 'B') {
+          dockYaw = Math.PI / 2;
+        } else if (prevBuilding === 'B' && buildingId === 'A') {
+          dockYaw = -Math.PI / 2;
+        } else if (prevBuilding === 'C' && buildingId === 'D') {
+          dockYaw = Math.PI / 2;
+        } else if (prevBuilding === 'D' && buildingId === 'C') {
+          dockYaw = -Math.PI / 2;
+        } else if ((prevBuilding === 'C' && buildingId === 'E') || (prevBuilding === 'E' && buildingId === 'C')) {
+          dockYaw = piSynced;
+        } else if (effOut && effIn && outgoingRoot) {
+          const outB = outgoingRoot.getHierarchyBoundingVectors(true);
+          const inB  = incomingRoot.getHierarchyBoundingVectors(true);
+          const inCorners = [
+            { x: inB.min.x, z: inB.min.z },
+            { x: inB.max.x, z: inB.min.z },
+            { x: inB.max.x, z: inB.max.z },
+            { x: inB.min.x, z: inB.max.z }
+          ];
+          const candidates = [0, Math.PI / 2, -Math.PI / 2, piSynced];
+          let bestOverlap = Infinity;
+          for (const cand of candidates) {
+            const rotIn = rotateXZ(effIn.x, effIn.z, cand);
+            const dx = effOut.x - rotIn.x;
+            const dz = effOut.z - rotIn.z;
+            let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+            for (const pt of inCorners) {
+              const rp = rotateXZ(pt.x, pt.z, cand);
+              const wx = rp.x + dx;
+              const wz = rp.z + dz;
+              if (wx < minX) minX = wx;
+              if (wx > maxX) maxX = wx;
+              if (wz < minZ) minZ = wz;
+              if (wz > maxZ) maxZ = wz;
+            }
+            const ovX = Math.max(0, Math.min(outB.max.x, maxX) - Math.max(outB.min.x, minX));
+            const ovZ = Math.max(0, Math.min(outB.max.z, maxZ) - Math.max(outB.min.z, minZ));
+            const overlapArea = ovX * ovZ;
+            if (overlapArea + 0.5 < bestOverlap) {
+              bestOverlap = overlapArea;
+              dockYaw = cand;
+            }
+          }
+        }
       }
-    }
 
-    this.clearAccessPortals();
-    if (!isSede) {
-      this.renderAccessPortals(buildingId, modelName);
+      const isAB = (prevBuilding === 'A' && buildingId === 'B') || (prevBuilding === 'B' && buildingId === 'A');
+      const EXTRA_APPROACH = isAB ? 12.0 : 8.5;
+      let dockX = 0;
+      let dockZ = 0;
+      let dirX = (direction === 'right' || direction === 'lateral-right') ? 1 : -1;
+      let dirZ = 0;
+
+      if (isLateral) {
+        if (effOut && effIn) {
+          const rotIn = rotateXZ(effIn.x, effIn.z, dockYaw);
+
+          // Alinear ambos edificios por sus coordenadas de acceso
+          dockX = effOut.x - rotIn.x;
+          dockZ = effOut.z - rotIn.z;
+
+          if (isAB) {
+            const dockDist = Math.hypot(dockX, dockZ);
+            if (dockDist > 0.5) {
+              dirX = dockX / dockDist;
+              dirZ = dockZ / dockDist;
+            }
+          } else {
+            // En C<->D y C<->E, acercar en línea recta sobre el eje cardinal del acceso y evitar que los cuerpos se introduzcan entre sí
+            if (Math.abs(dockX) >= Math.abs(dockZ)) {
+              dirX = dockX >= 0 ? 1 : -1;
+              dirZ = 0;
+            } else {
+              dirX = 0;
+              dirZ = dockZ >= 0 ? 1 : -1;
+            }
+
+            if (outgoingRoot) {
+              // Medir colisión real sobre la banda de contacto (ignorando placas generales o alas lejanas)
+              const getTightWallBounds = (
+                rootNode: BABYLON.TransformNode,
+                yaw: number,
+                bandMin?: number,
+                bandMax?: number,
+                filterByZ = true
+              ) => {
+                const fullB = rootNode.getHierarchyBoundingVectors(true);
+                const totalW = fullB.max.x - fullB.min.x;
+                const totalD = fullB.max.z - fullB.min.z;
+                let rMinX = Infinity, rMaxX = -Infinity, rMinZ = Infinity, rMaxZ = -Infinity;
+                let matched = 0;
+
+                for (const m of rootNode.getChildMeshes(false)) {
+                  const mb = m.getHierarchyBoundingVectors(true);
+                  const mw = mb.max.x - mb.min.x;
+                  const md = mb.max.z - mb.min.z;
+                  if (mw < 0.01 && md < 0.01) continue;
+                  // Ignorar losas envolventes globales (ej. piso completo) y listones delgados < 0.25
+                  if (mw > totalW * 0.88 && md > totalD * 0.88) continue;
+                  if (mw < 0.25 || md < 0.25) continue;
+
+                  const corners = [
+                    { x: mb.min.x, z: mb.min.z },
+                    { x: mb.max.x, z: mb.min.z },
+                    { x: mb.max.x, z: mb.max.z },
+                    { x: mb.min.x, z: mb.max.z }
+                  ];
+                  let mMinX = Infinity, mMaxX = -Infinity, mMinZ = Infinity, mMaxZ = -Infinity;
+                  for (const pt of corners) {
+                    const rp = rotateXZ(pt.x, pt.z, yaw);
+                    if (rp.x < mMinX) mMinX = rp.x;
+                    if (rp.x > mMaxX) mMaxX = rp.x;
+                    if (rp.z < mMinZ) mMinZ = rp.z;
+                    if (rp.z > mMaxZ) mMaxZ = rp.z;
+                  }
+                  if (bandMin !== undefined && bandMax !== undefined) {
+                    const overlapsBand = filterByZ
+                      ? (mMaxZ >= bandMin - 0.15 && mMinZ <= bandMax + 0.15)
+                      : (mMaxX >= bandMin - 0.15 && mMinX <= bandMax + 0.15);
+                    if (!overlapsBand) continue;
+                  }
+                  if (mMinX < rMinX) rMinX = mMinX;
+                  if (mMaxX > rMaxX) rMaxX = mMaxX;
+                  if (mMinZ < rMinZ) rMinZ = mMinZ;
+                  if (mMaxZ > rMaxZ) rMaxZ = mMaxZ;
+                  matched++;
+                }
+
+                if (matched === 0) {
+                  const corners = [
+                    { x: fullB.min.x, z: fullB.min.z },
+                    { x: fullB.max.x, z: fullB.min.z },
+                    { x: fullB.max.x, z: fullB.max.z },
+                    { x: fullB.min.x, z: fullB.max.z }
+                  ];
+                  for (const pt of corners) {
+                    const rp = rotateXZ(pt.x, pt.z, yaw);
+                    if (rp.x < rMinX) rMinX = rp.x;
+                    if (rp.x > rMaxX) rMaxX = rp.x;
+                    if (rp.z < rMinZ) rMinZ = rp.z;
+                    if (rp.z > rMaxZ) rMaxZ = rp.z;
+                  }
+                }
+                return { minX: rMinX, maxX: rMaxX, minZ: rMinZ, maxZ: rMaxZ };
+              };
+
+              const outBase = getTightWallBounds(outgoingRoot, 0);
+              const inBand = dirX !== 0
+                ? getTightWallBounds(incomingRoot, dockYaw, outBase.minZ - dockZ, outBase.maxZ - dockZ, true)
+                : getTightWallBounds(incomingRoot, dockYaw, outBase.minX - dockX, outBase.maxX - dockX, false);
+              const curMinX = inBand.minX + dockX, curMaxX = inBand.maxX + dockX;
+              const curMinZ = inBand.minZ + dockZ, curMaxZ = inBand.maxZ + dockZ;
+              const outBand = dirX !== 0
+                ? getTightWallBounds(outgoingRoot, 0, curMinZ, curMaxZ, true)
+                : getTightWallBounds(outgoingRoot, 0, curMinX, curMaxX, false);
+
+              const ovX = Math.min(outBand.maxX, curMaxX) - Math.max(outBand.minX, curMinX);
+              const ovZ = Math.min(outBand.maxZ, curMaxZ) - Math.max(outBand.minZ, curMinZ);
+              if (ovX > 0.02 && ovZ > 0.02) {
+                const pushDist = dirX !== 0
+                  ? (dirX > 0 ? outBand.maxX - curMinX : curMaxX - outBand.minX)
+                  : (dirZ > 0 ? outBand.maxZ - curMinZ : curMaxZ - outBand.minZ);
+                if (pushDist > 0) {
+                  const clearance = pushDist + 0.12;
+                  dockX += dirX * clearance;
+                  dockZ += dirZ * clearance;
+                }
+              }
+            }
+          }
+        } else {
+          const bldPrev = this.buildingRegistry.getBuilding(prevBuilding);
+          const bldNext = this.buildingRegistry.getBuilding(buildingId);
+          if (bldPrev && bldNext && prevBuilding !== buildingId) {
+            const rawDx = bldNext.center.x - bldPrev.center.x;
+            const rawDz = bldNext.center.z - bldPrev.center.z;
+            const rawDist = Math.hypot(rawDx, rawDz);
+            if (rawDist > 1.0) {
+              dirX = rawDx / rawDist;
+              dirZ = rawDz / rawDist;
+            }
+          }
+          dockX = dirX * 32.0;
+          dockZ = dirZ * 32.0;
+        }
+      }
+
+      const startX = dockX + dirX * EXTRA_APPROACH;
+      const startZ = dockZ + dirZ * EXTRA_APPROACH;
+      const exitX  = -dockX - dirX * EXTRA_APPROACH;
+      const exitZ  = -dockZ - dirZ * EXTRA_APPROACH;
+
+      // Carriers en el mundo para desplazar y pivotar sin alterar la rotación/centrado interno de cada .obj
+      const incomingCarrier = new BABYLON.TransformNode('incomingTransitionCarrier', this.scene);
+      incomingRoot.parent = incomingCarrier;
+
+      let outgoingCarrier: BABYLON.TransformNode | null = null;
+      const arrowMeshes = this.guideArrowMeshes.slice();
+      if (outgoingRoot) {
+        outgoingCarrier = new BABYLON.TransformNode('outgoingTransitionCarrier', this.scene);
+        outgoingRoot.parent = outgoingCarrier;
+        arrowMeshes.forEach(m => { if (!m.isDisposed()) m.parent = outgoingCarrier; });
+      }
+
+      let incomingStartY = incomingBaseY;
+      let meetY = incomingBaseY;
+      let outgoingExitY = outgoingBaseY;
+
+      if (isLateral) {
+        incomingCarrier.position.set(startX, 0, startZ);
+        incomingCarrier.rotation.y = dockYaw;
+      } else {
+        incomingStartY = direction === 'up' ? incomingBaseY + OFFSET_Y : incomingBaseY - OFFSET_Y;
+        meetY          = direction === 'up' ? outgoingBaseY + GAP_Y   : outgoingBaseY - GAP_Y;
+        outgoingExitY  = direction === 'up' ? outgoingBaseY - OFFSET_Y : outgoingBaseY + OFFSET_Y;
+
+        incomingRoot.position.x = incomingBaseX;
+        incomingRoot.position.z = incomingBaseZ;
+        incomingRoot.position.y = incomingStartY;
+      }
+
+      const incomingMeshes = incomingRoot.getChildMeshes(false);
+      const outgoingMeshes = outgoingRoot ? outgoingRoot.getChildMeshes(false) : [];
+
+      incomingMeshes.forEach(m => { m.visibility = 0; });
+
+      const junctionFocusTarget = (isLateral && effOut)
+        ? (isAB
+            ? new BABYLON.Vector3(effOut.x * 0.50, 0, effOut.z * 0.50)
+            : new BABYLON.Vector3(dockX * 0.38, 0, dockZ * 0.38))
+        : BABYLON.Vector3.Zero();
+      const dockCamRadius = Math.max(camStartRadius, camEndRadius) + (isAB ? 12.0 : 26.0);
+
+      const DURATION_MS = isLateral ? 2450 : 2200;
+      const P1 = isLateral ? 0.34 : 0.40;
+      const P2 = isLateral ? 0.52 : 0.48;
+
+      const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
+      const easeInOutQuad = (t: number): number =>
+        t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+      try {
+        const completed = await this.runSceneAnimation(animId, DURATION_MS, (raw) => {
+          let incomingAlpha: number;
+          let outgoingAlpha: number;
+
+          if (isLateral) {
+            let carrierInX: number;
+            let carrierInZ: number;
+            let carrierInYaw: number;
+            let carrierOutX: number;
+            let carrierOutZ: number;
+
+            if (raw <= P1) {
+              const t = easeOutCubic(raw / P1);
+              carrierInX   = startX + (dockX - startX) * t;
+              carrierInZ   = startZ + (dockZ - startZ) * t;
+              carrierInYaw = dockYaw;
+              carrierOutX  = 0;
+              carrierOutZ  = 0;
+              incomingAlpha = isAB
+                ? Math.min(1, t * 2.1)
+                : Math.max(0, Math.min(1, (raw - P1 * 0.14) / (P1 * 0.52)));
+              outgoingAlpha = 1;
+            } else if (raw <= P2) {
+              // Momento de acople exacto acceso con acceso entre ambos edificios
+              carrierInX    = dockX;
+              carrierInZ    = dockZ;
+              carrierInYaw  = dockYaw;
+              carrierOutX   = 0;
+              carrierOutZ   = 0;
+              incomingAlpha = 1;
+              outgoingAlpha = 1;
+            } else {
+              const localProgress = (raw - P2) / (1 - P2);
+              const tDisplace     = easeInOutQuad(localProgress);
+
+              carrierInX    = dockX * (1 - tDisplace);
+              carrierInZ    = dockZ * (1 - tDisplace);
+              carrierInYaw  = dockYaw * (1 - tDisplace);
+              carrierOutX   = exitX * tDisplace;
+              carrierOutZ   = exitZ * tDisplace;
+              incomingAlpha = 1;
+              outgoingAlpha = Math.max(0, 1 - localProgress * 1.35);
+            }
+
+            if (!incomingCarrier.isDisposed()) {
+              incomingCarrier.position.set(carrierInX, 0, carrierInZ);
+              incomingCarrier.rotation.y = carrierInYaw;
+            }
+            if (outgoingCarrier && !outgoingCarrier.isDisposed()) {
+              outgoingCarrier.position.set(carrierOutX, 0, carrierOutZ);
+            }
+          } else {
+            let incomingY: number;
+            let outgoingY: number;
+
+            if (raw <= P1) {
+              const t = easeOutCubic(raw / P1);
+              incomingY     = incomingStartY + (meetY - incomingStartY) * t;
+              outgoingY     = outgoingBaseY;
+              incomingAlpha = Math.min(1, t * 1.25);
+              outgoingAlpha = 1;
+            } else if (raw <= P2) {
+              incomingY     = meetY;
+              outgoingY     = outgoingBaseY;
+              incomingAlpha = 1;
+              outgoingAlpha = 1;
+            } else {
+              const localProgress = (raw - P2) / (1 - P2);
+              const tExit         = easeInOutQuad(localProgress);
+              incomingY     = meetY + (incomingBaseY - meetY) * localProgress;
+              outgoingY     = outgoingBaseY + (outgoingExitY - outgoingBaseY) * tExit;
+              incomingAlpha = 1;
+              outgoingAlpha = Math.max(0, 1 - localProgress);
+            }
+
+            if (incomingRoot && !incomingRoot.isDisposed()) {
+              incomingRoot.position.set(incomingBaseX, incomingY, incomingBaseZ);
+            }
+            if (outgoingRoot && !outgoingRoot.isDisposed()) {
+              outgoingRoot.position.set(outgoingBaseX, outgoingY, outgoingBaseZ);
+            }
+          }
+
+          incomingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = incomingAlpha; });
+          outgoingMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
+          arrowMeshes.forEach(m => { if (!m.isDisposed()) m.visibility = outgoingAlpha; });
+
+          // Etapa 1 (0..P2): cámara fija en vista origen con leve encuadre hacia la unión; Etapa 2 (P2..1): enfoca y centra el edificio entrante
+          if (this.camera) {
+            if (isLateral) {
+              if (raw <= P1) {
+                const tApproach = easeOutCubic(raw / P1);
+                const tZoom = isAB ? tApproach : easeOutCubic(Math.min(1, raw / (P1 * 0.62)));
+                this.camera.target = BABYLON.Vector3.Lerp(camStartTarget, junctionFocusTarget, tZoom);
+                this.camera.radius = camStartRadius + (dockCamRadius - camStartRadius) * tZoom;
+                this.camera.alpha  = camStartAlpha;
+                this.camera.beta   = camStartBeta;
+              } else if (raw <= P2) {
+                this.camera.target = junctionFocusTarget.clone();
+                this.camera.radius = dockCamRadius;
+                this.camera.alpha  = camStartAlpha;
+                this.camera.beta   = camStartBeta;
+              } else {
+                const tFocus = easeInOutQuad((raw - P2) / (1 - P2));
+                this.camera.target = BABYLON.Vector3.Lerp(junctionFocusTarget, camEndTarget, tFocus);
+                this.camera.radius = dockCamRadius + (camEndRadius - dockCamRadius) * tFocus;
+                this.camera.alpha  = camStartAlpha + camDeltaAlpha * tFocus;
+                this.camera.beta   = camStartBeta + (camEndBeta - camStartBeta) * tFocus;
+              }
+            } else {
+              const camT = easeInOutQuad(raw);
+              this.camera.target = BABYLON.Vector3.Lerp(camStartTarget, camEndTarget, camT);
+              this.camera.radius = camStartRadius + (camEndRadius - camStartRadius) * camT;
+              this.camera.alpha  = camStartAlpha + camDeltaAlpha * camT;
+              this.camera.beta   = camStartBeta + (camEndBeta - camStartBeta) * camT;
+            }
+            this.baseRadius = this.camera.radius;
+          }
+        });
+
+        if (incomingRoot && !incomingRoot.isDisposed()) {
+          incomingRoot.parent = null;
+          incomingRoot.position.set(incomingBaseX, incomingBaseY, incomingBaseZ);
+          incomingRoot.getChildMeshes(false).forEach(m => { m.visibility = 1; });
+        }
+        this.clearGuideArrows();
+        outgoingRoot?.dispose(false, true);
+
+        if (completed && this.camera) {
+          this.camera.setTarget(camEndTarget);
+          this.camera.radius = camEndRadius;
+          this.camera.alpha  = this.normalizeAngle(camEndAlpha);
+          this.camera.beta   = camEndBeta;
+          this.baseRadius    = camEndRadius;
+          if (isSede) {
+            this.zoomTime = 0;
+          }
+        }
+
+        this.clearAccessPortals();
+        if (!isSede && this.activeTransitionId === transitionId) {
+          this.renderAccessPortals(buildingId, modelName);
+        }
+      } finally {
+        if (incomingRoot && !incomingRoot.isDisposed() && incomingRoot.parent === incomingCarrier) {
+          incomingRoot.parent = null;
+        }
+        if (!incomingCarrier.isDisposed()) incomingCarrier.dispose(true, false);
+        if (outgoingCarrier && !outgoingCarrier.isDisposed()) outgoingCarrier.dispose(true, false);
+      }
+    } finally {
+      if (this.activeTransitionId === transitionId) {
+        this.isCameraTransitioning = false;
+      }
     }
   }
 
@@ -2056,7 +2632,7 @@ export class BabylonSceneService implements OnDestroy {
       }
     }
 
-    // Marcador Edificio C y Sede (desde Edificio E)
+    // Marcador Edificio C (desde Edificio E)
     if (this.currentBuilding === 'E') {
       const projC = projectWorldPointOnGround(-10.257817831379821, 0.5507832656850731, 0.05, 0.28873252858175036);
       markers.push({
@@ -2067,30 +2643,10 @@ export class BabylonSceneService implements OnDestroy {
         visible: projC.visible,
         type: 'building-c'
       });
-
-      const proj = projectWorldPointOnGround(0, 0);
-      markers.push({
-        id: 'marker-sede',
-        label: '→ Ir a Sede Renca',
-        x: proj.x,
-        y: proj.y,
-        visible: proj.visible,
-        type: 'sede'
-      });
     }
 
-    // Marcador Sede y Edificio C (desde Edificio D)
+    // Marcador Edificio C (desde Edificio D)
     if (this.currentBuilding === 'D') {
-      const proj = projectWorldPointOnGround(-0.11450809982627064, -11.112192515863468);
-      markers.push({
-        id: 'marker-sede',
-        label: '→ Ir a Sede Renca',
-        x: proj.x,
-        y: proj.y,
-        visible: proj.visible,
-        type: 'sede'
-      });
-
       // Marcador Edificio C (desde Edificio D Piso 1)
       if (/piso\s*1/i.test(this.currentFloorModel)) {
         const projC = projectWorldPointOnGround(-0.11572859910553213, 10.9685030423099);
@@ -2383,7 +2939,12 @@ export class BabylonSceneService implements OnDestroy {
       midpoint: BABYLON.Vector3,
       isLast: boolean
     ) => void,
-    isEntranceTransition = false
+    isEntranceTransition = false,
+    options?: {
+      preserveIndividualY?: boolean;
+      straightSegments?: boolean;
+      isSedeRoute?: boolean;
+    }
   ): Promise<void> {
     return new Promise<void>(async (resolve) => {
       if (!this.scene || points.length < 2) {
@@ -2397,20 +2958,26 @@ export class BabylonSceneService implements OnDestroy {
 
       ++this.currentRouteAnimId;
 
-      // Nivelar altura Y al suelo del pasillo
+      const preserveIndividualY = !!options?.preserveIndividualY;
+      const straightSegments = !!options?.straightSegments;
+      const isSedeRoute = !!options?.isSedeRoute;
+
+      // Nivelar altura Y al suelo del pasillo (o conservar la altura de cada punto en rutas de la Sede)
       const corridorY = points[0].y;
       const leveledPoints: BABYLON.Vector3[] = points.map((p) =>
-        new BABYLON.Vector3(p.x, corridorY + 0.08, p.z)
+        new BABYLON.Vector3(p.x, (preserveIndividualY ? p.y : corridorY) + 0.08, p.z)
       );
 
-      // Insertar punto de codo en L si son solo 2 puntos y suavizar curvas
-      const elbowPoints = this.insertElbowPoint(leveledPoints);
-      const worldPoints = this.smoothWaypoints(elbowPoints);
+      // Insertar punto de codo en L si son solo 2 puntos y suavizar curvas (salvo rutas rectas de Sede)
+      const elbowPoints = straightSegments ? leveledPoints : this.insertElbowPoint(leveledPoints);
+      const worldPoints = straightSegments ? elbowPoints : this.smoothWaypoints(elbowPoints);
       const totalSegments = worldPoints.length - 1;
 
       // Configurar a Inacapito y la línea de ruta en el piso
-      const meshes = await this.inacapitoGuide.setupRoute(this.scene, worldPoints, isEntranceTransition);
+      const meshes = await this.inacapitoGuide.setupRoute(this.scene, worldPoints, isEntranceTransition, isSedeRoute);
       this.guideArrowMeshes.push(...meshes);
+      this.isFollowingInacapito = true;
+      this.isUserInteracting = false;
 
       // Mostrar el primer segmento y notificar callback
       this.showRouteStep(0, totalSegments, onSegmentDrawn);
@@ -2434,6 +3001,8 @@ export class BabylonSceneService implements OnDestroy {
     ) => void
   ): void {
     const total = totalSegments ?? this.inacapitoGuide.getSegmentCount();
+    this.isFollowingInacapito = true;
+    this.isUserInteracting = false;
     this.inacapitoGuide.goToStep(stepIndex, total, onSegmentDrawn);
   }
 
@@ -2491,12 +3060,42 @@ export class BabylonSceneService implements OnDestroy {
   }
 
   public clearGuideArrows(): void {
+    this.isFollowingInacapito = false;
     this.inacapitoGuide.clear();
     this.guideArrowMeshes.forEach(mesh => {
       if (!mesh.isDisposed()) mesh.dispose();
     });
     this.guideArrowMeshes = [];
     this.routeSegmentMeshes = [];
+  }
+
+  public zoomOutToBuildingOverview(durationMs = 900): void {
+    if (!this.camera || this.isCameraTransitioning) return;
+    this.isFollowingInacapito = false;
+    const animId = this.beginCameraAnimation(false);
+
+    const isSede = this.currentBuilding === 'S' || this.isSedeModelName(this.currentFloorModel, this.currentBuilding);
+    const bldDef = this.buildingRegistry.getBuilding(this.currentBuilding);
+    const endTarget = BABYLON.Vector3.Zero();
+    const endRadius = isSede ? 210 : (bldDef?.cameraRadius ?? (this.currentBuilding === 'B' ? 36.4 : 28));
+    const endAlpha = isSede ? -Math.PI / 2 : (bldDef?.cameraBaseAlpha ?? (Math.PI / 4));
+    const endBeta = isSede ? 1.18 : Math.PI / 3;
+
+    const startTarget = this.camera.target.clone();
+    const startRadius = this.camera.radius;
+    const startAlpha = this.camera.alpha;
+    const startBeta = this.camera.beta;
+    const diffAlpha = this.shortestAngleDelta(startAlpha, endAlpha);
+
+    void this.runSceneAnimation(animId, durationMs, (t) => {
+      if (!this.camera) return;
+      const eased = 1 - Math.pow(1 - t, 3);
+      this.camera.target = BABYLON.Vector3.Lerp(startTarget, endTarget, eased);
+      this.camera.radius = startRadius + (endRadius - startRadius) * eased;
+      this.camera.alpha = startAlpha + diffAlpha * eased;
+      this.camera.beta = startBeta + (endBeta - startBeta) * eased;
+      this.baseRadius = this.camera.radius;
+    });
   }
 
 
@@ -2553,8 +3152,8 @@ export class BabylonSceneService implements OnDestroy {
   }
 
   public resetCamera(): void {
-    if (!this.camera) return;
-    this.buildingFocusAnimId++;
+    if (!this.camera || this.isCameraTransitioning) return;
+    this.beginCameraAnimation(false);
     this.currentFocusedBuilding = null;
     this.clearBuildingHighlight();
     this.clearAccessPortals();
@@ -2603,29 +3202,20 @@ export class BabylonSceneService implements OnDestroy {
    * Alinea suavemente la cámara con el Norte real (alpha = 0, hacia el actual Este) tomando la ruta angular más corta.
    */
   public resetCameraToNorth(durationMs = 450): void {
-    if (!this.camera) return;
-    this.buildingFocusAnimId++;
+    if (!this.camera || this.isCameraTransitioning) return;
+    const animId = this.beginCameraAnimation(false);
     const startAlpha = this.camera.alpha;
-    const twoPi = Math.PI * 2;
-    const targetNorth = 0; // Norte real hacia el actual Este (donde antes apuntaba el sur)
-    let diff = (targetNorth - (startAlpha % twoPi)) % twoPi;
-    if (diff > Math.PI) diff -= twoPi;
-    if (diff < -Math.PI) diff += twoPi;
-    const endAlpha = startAlpha + diff;
+    const diff = this.shortestAngleDelta(startAlpha, 0);
 
-    const startTime = performance.now();
-    const animateStep = () => {
+    void this.runSceneAnimation(animId, durationMs, (t) => {
       if (!this.camera) return;
-      const elapsed = performance.now() - startTime;
-      const t = Math.min(elapsed / durationMs, 1);
       const eased = 1 - Math.pow(1 - t, 3);
-      this.camera.alpha = startAlpha + (endAlpha - startAlpha) * eased;
-      if (t < 1) {
-        requestAnimationFrame(animateStep);
+      this.camera.alpha = startAlpha + diff * eased;
+    }, (completed) => {
+      if (completed && this.camera) {
+        this.camera.alpha = this.normalizeAngle(this.camera.alpha);
       }
-    };
-    requestAnimationFrame(animateStep);
-    this.registerUserInteraction();
+    });
   }
 
   public getMeshByName(meshName: string): BABYLON.AbstractMesh | null {
@@ -2688,7 +3278,8 @@ export class BabylonSceneService implements OnDestroy {
   }
 
   public focusOnMesh(meshName: string, targetRadius = 6, durationMs = 700, flipAngle = false, baseAlpha = Math.PI / 2): void {
-    if (!this.camera || !this.scene) return;
+    if (!this.camera || !this.scene || this.isCameraTransitioning) return;
+    const animId = this.beginCameraAnimation(false);
 
     const targetMesh = this.getMeshByName(meshName);
     if (!targetMesh) return;
@@ -2698,36 +3289,25 @@ export class BabylonSceneService implements OnDestroy {
     const boundingInfo = targetMesh.getBoundingInfo();
     const targetPosition = boundingInfo.boundingBox.centerWorld.clone();
 
-        // Ángulo fijo tipo "vista desde dentro" para todos los cuerpos
+    // Ángulo fijo tipo "vista desde dentro" para todos los cuerpos
     const targetAlpha = flipAngle ? baseAlpha + Math.PI : baseAlpha;
     const targetBeta = Math.PI / 2 - 0.6; // casi horizontal, mirando hacia el frente
 
-    console.log('FOCUS MESH DEBUG ->', { meshName, targetRadius, flipAngle, baseAlpha, targetAlpha, targetBeta });
-    
     const startTarget = this.camera.target.clone();
     const startRadius = this.camera.radius;
     const startAlpha = this.camera.alpha;
     const startBeta = this.camera.beta;
-    const startTime = performance.now();
+    const deltaAlpha = this.shortestAngleDelta(startAlpha, targetAlpha);
 
-    const animateStep = () => {
+    void this.runSceneAnimation(animId, durationMs, (t) => {
       if (!this.camera) return;
-      const elapsed = performance.now() - startTime;
-      const t = Math.min(elapsed / durationMs, 1);
       const eased = 1 - Math.pow(1 - t, 3); // ease-out
-
-      const newTarget = BABYLON.Vector3.Lerp(startTarget, targetPosition, eased);
-      this.camera.target = newTarget;
+      this.camera.target = BABYLON.Vector3.Lerp(startTarget, targetPosition, eased);
       this.camera.radius = startRadius + (targetRadius - startRadius) * eased;
-      this.camera.alpha = startAlpha + (targetAlpha - startAlpha) * eased;
+      this.camera.alpha = startAlpha + deltaAlpha * eased;
       this.camera.beta = startBeta + (targetBeta - startBeta) * eased;
-
-      if (t < 1) {
-        requestAnimationFrame(animateStep);
-      }
-    };
-
-    requestAnimationFrame(animateStep);
+      this.baseRadius = this.camera.radius;
+    });
   }
 
   public getMeshWorldPosition(locName: string, cuerpoId?: string): BABYLON.Vector3 | null {
@@ -2774,6 +3354,9 @@ export class BabylonSceneService implements OnDestroy {
     if (!this.scene) return;
 
     let pick = pickInfo;
+    if (pick?.pickedMesh?.name === 'skyBox') {
+      pick = null;
+    }
     if (!pick || !pick.hit || !pick.pickedPoint) {
       const px = screenX !== undefined ? screenX : this.scene.pointerX;
       const py = screenY !== undefined ? screenY : this.scene.pointerY;
@@ -2786,10 +3369,10 @@ export class BabylonSceneService implements OnDestroy {
     const pickedMesh = pick?.pickedMesh;
     const meshName = pickedMesh?.name || 'suelo/espacio';
 
-    // Si no impactó directamente en una malla, proyectar rayo al plano horizontal Y = 0.05
+    // Si no impactó directamente en una malla, proyectar rayo al plano horizontal del piso
     if (!pickedPoint && this.camera && screenX !== undefined && screenY !== undefined) {
       const ray = this.scene.createPickingRay(screenX, screenY, BABYLON.Matrix.Identity(), this.camera);
-      const floorY = 0.05;
+      const floorY = this.currentBuilding === 'S' ? 0.0 : 0.05;
       const denom = ray.direction.y;
       if (Math.abs(denom) > 0.0001) {
         const t = (floorY - ray.origin.y) / denom;
@@ -2961,7 +3544,9 @@ export class BabylonSceneService implements OnDestroy {
       window.removeEventListener('keydown', this.f12KeyHandler);
       this.f12KeyHandler = null;
     }
-    this.buildingFocusAnimId++;
+    this.cameraAnimId++;
+    this.activeTransitionId++;
+    this.isCameraTransitioning = false;
     this.currentFocusedBuilding = null;
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);

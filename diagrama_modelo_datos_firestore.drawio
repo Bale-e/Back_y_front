@@ -1,0 +1,94 @@
+<mxfile host="app.diagrams.net" modified="2026-11-27T16:40:00.000Z" agent="Mozilla/5.0" version="24.0.0">
+  <diagram id="firestore_data_model" name="Modelo de Datos Firestore - InaGo">
+    <mxGraphModel dx="1450" dy="950" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1450" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- UNIVERSO DEL SISTEMA / BOUNDARY -->
+        <mxCell id="universe_db" value="&lt;b style=&quot;font-size: 15px;&quot;&gt;Universo del Sistema: Google Cloud Firestore — Modelo de Datos NoSQL&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size: 10px; font-weight: normal; opacity: 0.9;&quot;&gt;(Estructura de Documentos, Colecciones y Subcolecciones para el Gemelo Digital del Campus)&lt;/span&gt;" style="shape=swimlane;startSize=44;fontStyle=1;fontSize=13;align=center;horizontal=1;fillColor=#fff7ed;strokeColor=#ea580c;strokeWidth=2.5;fontColor=#ffffff;swimlaneFillColor=#fff7ed;swimlaneHeadColor=#ea580c;rounded=1;arcSize=4;" vertex="1" parent="1">
+          <mxGeometry x="20" y="20" width="1410" height="950" as="geometry" />
+        </mxCell>
+
+        <!-- SERVICIO FIRESTORE HEADER ICON -->
+        <mxCell id="fs_icon" value="&lt;b style=&quot;font-size: 13px;&quot;&gt;Google Cloud Firestore&lt;/b&gt;&#xa;&lt;span style=&quot;font-size:9.5px;color:#c2410c;&quot;&gt;Almacenamiento NoSQL Distribuido (SDK Admin v13.10.0)&lt;/span&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#ffedd5;strokeColor=#f97316;fontColor=#9a3412;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="580" y="75" width="280" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ================= COLECCIÓN RAÍZ 1: EDIFICIOS ================= -->
+        <mxCell id="col_edificios" value="&lt;b&gt;Colección Raíz: Edificios&lt;/b&gt;&#xa;&lt;span style=&quot;font-size:9px;color:#475569;&quot;&gt;/edificios/{edificioId}&lt;/span&gt;" style="swimlane;startSize=26;fillColor=#ffffff;strokeColor=#2563eb;fontColor=#1e3a8a;fontSize=11;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="60" y="170" width="410" height="340" as="geometry" />
+        </mxCell>
+        <mxCell id="doc_edificio" value="&lt;b style=&quot;color:#1e40af;&quot;&gt;Documento: {edificioId}&lt;/b&gt; (ej. EdificioA, EdificioG)&#xa;&lt;hr&gt;&#xa;&lt;div style=&quot;text-align:left;line-height:1.4;&quot;&gt;&#xa;&lt;b&gt;Nombre&lt;/b&gt; : String &lt;i style=&quot;color:#64748b;&quot;&gt;(máx 100 car, seguro)&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;descripcion&lt;/b&gt; : String &lt;i style=&quot;color:#64748b;&quot;&gt;(máx 500 car, sin &amp;lt;&amp;gt;)&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;Coordenadas&lt;/b&gt; : Map { x, y, z } &lt;i style=&quot;color:#64748b;&quot;&gt;(ancla global)&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;Pisos&lt;/b&gt; : Array&amp;lt;PisoObject&amp;gt; [&#xa;&lt;div style=&quot;margin-left:14px;background:#f8fafc;padding:4px;border:1px dashed #cbd5e1;border-radius:4px;&quot;&gt;&#xa;  &lt;b&gt;numero&lt;/b&gt; : Number | String &lt;span style=&quot;color:#b45309;&quot;&gt;(1, 1.5, 2, 3)&lt;/span&gt;&lt;br&gt;&#xa;  &lt;b&gt;label&lt;/b&gt; : String (&quot;Piso 1&quot;, &quot;Entrepiso&quot;, &quot;Piso 2&quot;)&lt;br&gt;&#xa;  &lt;b&gt;modelFile&lt;/b&gt; : String (&quot;Edificio G - Entrepiso.obj&quot;)&lt;br&gt;&#xa;  &lt;b&gt;modelDir&lt;/b&gt; : String (&quot;/assets/3d-models/...&quot;)&lt;br&gt;&#xa;  &lt;b&gt;elevation&lt;/b&gt; : Number (0.25 / 0.41 offset Z)&lt;br&gt;&#xa;&lt;/div&gt;&#xa;]&lt;br&gt;&#xa;&lt;b&gt;createdAt&lt;/b&gt; : Timestamp&lt;br&gt;&#xa;&lt;b&gt;updatedAt&lt;/b&gt; : Timestamp&#xa;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;strokeColor=none;fillColor=none;fontSize=10;" vertex="1" parent="col_edificios">
+          <mxGeometry x="10" y="32" width="390" height="295" as="geometry" />
+        </mxCell>
+
+        <!-- NOTA DE CALIBRACIÓN TOPOLÓGICA EDIFICIO G -->
+        <mxCell id="note_calib_g" value="&lt;b&gt;Nota de Calibración Topológica (BUG-03):&lt;/b&gt;&#xa;En el Edificio G los archivos 3D están invertidos en origen:&#xa;• &lt;b&gt;Entrepiso (profesores):&lt;/b&gt; number: 1.5 | model: 'Piso 2.obj' | elev: 0.25&#xa;• &lt;b&gt;Piso 2 (aulas G201-G206):&lt;/b&gt; number: 2 | model: 'Entrepiso.obj' | elev: 0.41" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;fillColor=#fffde7;strokeColor=#fbc02d;fontColor=#78350f;fontSize=9.5;align=left;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="60" y="525" width="410" height="75" as="geometry" />
+        </mxCell>
+
+        <!-- ================= SUBCOLECCIÓN: LOCACIONES ================= -->
+        <mxCell id="col_locaciones" value="&lt;b&gt;Subcolección: Locaciones (Particionada por Edificio y Nivel)&lt;/b&gt;&#xa;&lt;span style=&quot;font-size:9px;color:#475569;&quot;&gt;/edificios/{edificioId}/Locaciones/{locacionId} (Collection Group)&lt;/span&gt;" style="swimlane;startSize=26;fillColor=#ffffff;strokeColor=#0891b2;fontColor=#155e75;fontSize=11;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="500" y="170" width="440" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="doc_locacion" value="&lt;b style=&quot;color:#0e7490;&quot;&gt;Documento: {locacionId}&lt;/b&gt; (ej. SalaA106, G201, BoxDocenteG)&#xa;&lt;hr&gt;&#xa;&lt;div style=&quot;text-align:left;line-height:1.45;&quot;&gt;&#xa;&lt;b&gt;Nombre&lt;/b&gt; : String &lt;i style=&quot;color:#64748b;&quot;&gt;(validado regex TEXTO_SEGURO, máx 100)&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;descripcion&lt;/b&gt; : String &lt;i style=&quot;color:#64748b;&quot;&gt;(uso de sala / horario / servicios)&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;Tipo&lt;/b&gt; : String &lt;i style=&quot;color:#64748b;&quot;&gt;('sala', 'laboratorio', 'baño', 'escalera', 'acceso')&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;Piso&lt;/b&gt; : Number | String &lt;i style=&quot;color:#b45309;&quot;&gt;(1, 1.5, 2, 3, -1)&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;Cuerpo&lt;/b&gt; : Number &lt;i style=&quot;color:#64748b;&quot;&gt;(bloque estructural 1, 2, etc.)&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;disponible&lt;/b&gt; : Boolean &lt;i style=&quot;color:#64748b;&quot;&gt;(estado operativo)&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;edificioId&lt;/b&gt; : String &lt;span style=&quot;color:#15803d;font-weight:700;&quot;&gt;[Desnormalizado]&lt;/span&gt; &lt;i style=&quot;color:#64748b;&quot;&gt;(ej. 'EdificioA')&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;edificioNombre&lt;/b&gt; : String &lt;span style=&quot;color:#15803d;font-weight:700;&quot;&gt;[Desnormalizado]&lt;/span&gt; &lt;i style=&quot;color:#64748b;&quot;&gt;('Edificio A')&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;Coordenadas 3D&lt;/b&gt; : Map {&#xa;&lt;div style=&quot;margin-left:14px;background:#f8fafc;padding:3px;border:1px dashed #cbd5e1;border-radius:4px;&quot;&gt;&#xa;  &lt;b&gt;x&lt;/b&gt; : Number (cartesiana X en metros)&lt;br&gt;&#xa;  &lt;b&gt;y&lt;/b&gt; : Number (elevación Y en metros)&lt;br&gt;&#xa;  &lt;b&gt;z&lt;/b&gt; : Number (cartesiana Z en metros)&lt;br&gt;&#xa;&lt;/div&gt;&#xa;}&lt;br&gt;&#xa;&lt;b&gt;tags&lt;/b&gt; : Array&amp;lt;String&amp;gt; [&quot;computación&quot;, &quot;redes&quot;, &quot;taller&quot;]&#xa;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;strokeColor=none;fillColor=none;fontSize=10;" vertex="1" parent="col_locaciones">
+          <mxGeometry x="10" y="32" width="420" height="385" as="geometry" />
+        </mxCell>
+
+        <!-- NOTA BÚSQUEDA GLOBAL COLLECTION GROUP -->
+        <mxCell id="note_collection_group" value="&lt;b&gt;Estrategia de Consulta Collection Group:&lt;/b&gt;&#xa;La desnormalización de &lt;i&gt;edificioId&lt;/i&gt; y &lt;i&gt;edificioNombre&lt;/i&gt; permite resolver&#xa;búsquedas directas en toda la sede mediante:&#xa;&lt;b&gt;db.collectionGroup('Locaciones').where(...)&lt;/b&gt;&#xa;sin requerir escaneo secuencial edificio por edificio." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;fillColor=#ecfeff;strokeColor=#06b6d4;fontColor=#164e63;fontSize=9.5;align=left;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="500" y="615" width="440" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ================= COLECCIÓN RAÍZ 2: NAVIGATION-PATHS ================= -->
+        <mxCell id="col_paths" value="&lt;b&gt;Colección Raíz: navigation-paths (Grafo Topológico)&lt;/b&gt;&#xa;&lt;span style=&quot;font-size:9px;color:#475569;&quot;&gt;/navigation-paths/{pathId} (Red para Algoritmo A*)&lt;/span&gt;" style="swimlane;startSize=26;fillColor=#ffffff;strokeColor=#16a34a;fontColor=#14532d;fontSize=11;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="970" y="170" width="430" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="doc_paths" value="&lt;b style=&quot;color:#15803d;&quot;&gt;Documento: {pathId}&lt;/b&gt; (ej. NavPathEdificioA-Piso1)&#xa;&lt;hr&gt;&#xa;&lt;div style=&quot;text-align:left;line-height:1.4;&quot;&gt;&#xa;&lt;b&gt;Edificio&lt;/b&gt; : String &lt;i style=&quot;color:#64748b;&quot;&gt;('EdificioA', 'EdificioG')&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;Piso&lt;/b&gt; : Number | String &lt;i style=&quot;color:#b45309;&quot;&gt;(1, 1.5, 2, 3)&lt;/i&gt;&lt;br&gt;&#xa;&lt;b&gt;Accesos&lt;/b&gt; : Map&amp;lt;String, Point3D&amp;gt; {&#xa;  &lt;i style=&quot;color:#64748b;&quot;&gt;&quot;Sala A106&quot;: { x: 11.65, y: 0.05, z: 0.64 }&lt;/i&gt;&#xa;}&lt;br&gt;&#xa;&lt;b&gt;Giros&lt;/b&gt; : Array&amp;lt;Point3D&amp;gt; [&#xa;  &lt;i style=&quot;color:#64748b;&quot;&gt;{ x: 10.25, y: 0.05, z: 0.52 }, { x: 1.65, y: 0.05, z: 0.10 }&lt;/i&gt;&#xa;]&lt;br&gt;&#xa;&lt;b&gt;Conexiones&lt;/b&gt; : Map&amp;lt;String, Array&amp;lt;EdgeObject&amp;gt;&amp;gt; {&#xa;&lt;div style=&quot;margin-left:14px;background:#f8fafc;padding:3px;border:1px dashed #cbd5e1;border-radius:4px;&quot;&gt;&#xa;  &lt;b&gt;targetNode&lt;/b&gt; : String (ID nodo destino)&lt;br&gt;&#xa;  &lt;b&gt;weight&lt;/b&gt; : Number (distancia euclidiana en m)&lt;br&gt;&#xa;  &lt;b&gt;accessible&lt;/b&gt; : Boolean (evita escaleras si true)&lt;br&gt;&#xa;&lt;/div&gt;&#xa;}&lt;br&gt;&#xa;&lt;span style=&quot;color:#047857;font-weight:700;&quot;&gt;[Optimizado en RAM]&lt;/span&gt; Cacheado en MemoryCacheAdapter (5 min)&#xa;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;strokeColor=none;fillColor=none;fontSize=10;" vertex="1" parent="col_paths">
+          <mxGeometry x="10" y="32" width="410" height="385" as="geometry" />
+        </mxCell>
+
+        <!-- ================= COLECCIÓN RAÍZ 3: RUTAS LEGACY ================= -->
+        <mxCell id="col_rutas_legacy" value="&lt;b&gt;Colección Raíz: rutas (Legacy / Contingencia Estática)&lt;/b&gt;&#xa;&lt;span style=&quot;font-size:9px;color:#475569;&quot;&gt;/rutas/{rutaId} (Compatibilidad retroactiva · OWASP API9)&lt;/span&gt;" style="swimlane;startSize=26;fillColor=#f8fafc;strokeColor=#94a3b8;fontColor=#475569;fontSize=11;fontStyle=1;rounded=1;strokeDasharray=4 4;" vertex="1" parent="1">
+          <mxGeometry x="970" y="625" width="430" height="230" as="geometry" />
+        </mxCell>
+        <mxCell id="doc_rutas_legacy" value="&lt;b style=&quot;color:#475569;&quot;&gt;Documento: {rutaId}&lt;/b&gt; (ej. Ruta-Acceso1-SalaA106)&#xa;&lt;hr&gt;&#xa;&lt;div style=&quot;text-align:left;line-height:1.4;&quot;&gt;&#xa;&lt;b&gt;startName&lt;/b&gt; : String (&quot;Acceso Principal&quot;)&lt;br&gt;&#xa;&lt;b&gt;endName&lt;/b&gt; : String (&quot;Sala A106&quot;)&lt;br&gt;&#xa;&lt;b&gt;startPathId&lt;/b&gt; : String&lt;br&gt;&#xa;&lt;b&gt;endPathId&lt;/b&gt; : String&lt;br&gt;&#xa;&lt;b&gt;distance&lt;/b&gt; : Number (12.75)&lt;br&gt;&#xa;&lt;b&gt;coordinates&lt;/b&gt; : Array&amp;lt;Array&amp;lt;Number&amp;gt;&amp;gt; [[11.65, 0.05, 0.64], ...]&#xa;&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;strokeColor=none;fillColor=none;fontSize=10;" vertex="1" parent="col_rutas_legacy">
+          <mxGeometry x="10" y="32" width="410" height="185" as="geometry" />
+        </mxCell>
+
+        <!-- ================= CONECTORES DE RELACIÓN ================= -->
+        <mxCell id="rel_fs1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#ea580c;strokeWidth=1.5;endArrow=classic;" edge="1" parent="1" source="fs_icon" target="col_edificios">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel_fs2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#ea580c;strokeWidth=1.5;endArrow=classic;" edge="1" parent="1" source="fs_icon" target="col_locaciones">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel_fs3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#ea580c;strokeWidth=1.5;endArrow=classic;" edge="1" parent="1" source="fs_icon" target="col_paths">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel_fs4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#94a3b8;strokeWidth=1.5;dashed=1;endArrow=classic;" edge="1" parent="1" source="fs_icon" target="col_rutas_legacy">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rel_edif_loc" value="Subcolección (1:N)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0891b2;strokeWidth=1.8;endArrow=classic;fontSize=9.5;fontColor=#0e7490;" edge="1" parent="1" source="col_edificios" target="col_locaciones">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rel_edif_paths" value="Red transitable (1:N)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#16a34a;strokeWidth=1.8;endArrow=classic;fontSize=9.5;fontColor=#15803d;" edge="1" parent="1" source="col_edificios" target="col_paths">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="470" y="140" />
+              <mxPoint x="1185" y="140" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="note_scope_clean" value="&lt;b&gt;Principio de Pureza de Persistencia NoSQL:&lt;/b&gt;&#xa;Este modelo describe exclusivamente los documentos persistidos en Firestore.&#xa;No contiene elementos volátiles de memoria RAM (tales como MemoryCacheAdapter,&#xa;ADMIN_TOKEN, polilíneas Bézier generadas al vuelo ni orientación vectorial de flechas)." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;fillColor=#eff6ff;strokeColor=#3b82f6;fontColor=#1e3a8a;fontSize=9.5;align=left;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="60" y="730" width="530" height="75" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

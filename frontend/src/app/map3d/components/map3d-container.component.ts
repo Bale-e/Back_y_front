@@ -2,7 +2,7 @@
   Componente principal contenedor del visor 3D (Map3dContainerComponent).
   Orquesta renderizado 3D, navegación, búsqueda y marcadores proyectados en pantalla.
 */
-import { Component, AfterViewInit, OnDestroy, ElementRef, ViewChild, ChangeDetectorRef, HostListener } from '@angular/core';
+import { Component, AfterViewInit, OnDestroy, ElementRef, ViewChild, ChangeDetectorRef, HostListener, NgZone } from '@angular/core';
 import { BabylonSceneService, ScreenMarker } from '../services/babylon-scene.service';
 import { MapNavigationService } from '../services/map-navigation.service';
 import { BuildingId, SelectedLocationInfo } from '../../core/models/navegacion.model';
@@ -160,12 +160,21 @@ export class Map3dContainerComponent implements AfterViewInit, OnDestroy {
   private readonly buildingEFirstFloorModel = 'Edificio E - Piso1 con Letras.obj';
   private readonly buildingESecondFloorModel = 'Edificio E - Piso2 con Letras.obj';
 
-  private readonly buildingFFirstFloorModel = 'Edificio F - Piso 1.obj';
+  private readonly buildingFFirstFloorModel = 'Edificio_F_Piso_1.obj';
+  private readonly buildingFSecondFloorModel = 'Edificio_F_Piso_2.obj';
 
   private readonly buildingGFirstFloorModel = 'Edificio G - Piso 1.obj';
   private readonly buildingGEntrepisoFloorModel = 'Edificio G - Piso 2.obj'; // Lleva a salas de profesores
   private readonly buildingGSecondFloorModel = 'Edificio G - Entrepiso.obj'; // Lleva a salas del piso 2 (G201-G206)
   private readonly buildingGThirdFloorModel = 'Edificio G - Piso 3.obj';
+
+  private readonly buildingHFirstFloorModel = 'Edificio_H_Piso_1.obj';
+  private readonly buildingJFirstFloorModel = 'Edificio_J_Piso_1.obj';
+  private readonly buildingJSecondFloorModel = 'Edificio_J_Piso_2.obj';
+  private readonly buildingKFirstFloorModel = 'Edificio_K_Piso_1.obj';
+  private readonly buildingKSecondFloorModel = 'Edificio_K_Piso_2.obj';
+  private readonly buildingLFirstFloorModel = 'Edificio_L_Piso_1.obj';
+  private readonly buildingMFirstFloorModel = 'Edificio_M_Piso_1.obj';
 
   private readonly sedeModel = 'Instituto3D-color.obj';
   private readonly legacySedeModel = 'MODELO_INACAP_FIXED.obj';
@@ -182,15 +191,31 @@ export class Map3dContainerComponent implements AfterViewInit, OnDestroy {
     );
   }
 
+  private meshPickSeq = 0;
+  private activeFloorTransitionPromise: Promise<void> = Promise.resolve();
+
   constructor(
     babylonSceneService: BabylonSceneService,
     mapNavService: MapNavigationService,
     cd: ChangeDetectorRef,
-    public buildingRegistry: BuildingRegistryService
+    public buildingRegistry: BuildingRegistryService,
+    private ngZone?: NgZone
   ) {
     this.babylonSceneService = babylonSceneService;
     this.mapNavService = mapNavService;
     this.cd = cd;
+  }
+
+  private updateUi(fn: () => void): void {
+    if (this.ngZone) {
+      this.ngZone.run(() => {
+        fn();
+        this.cd.detectChanges();
+      });
+    } else {
+      fn();
+      this.cd.detectChanges();
+    }
   }
 
   // Factory helper para tests: crea una instancia usando stubs y asigna el mock de Firebase
@@ -341,64 +366,73 @@ export class Map3dContainerComponent implements AfterViewInit, OnDestroy {
           return;
         }
 
-        const previousLoadedFloor = this._lastLoadedFloor;
-        const previousLoadedBuilding = this._lastLoadedBuilding;
-        const currentBld = this.currentBuilding;
+        let finishTransition!: () => void;
+        this.activeFloorTransitionPromise = new Promise<void>(resolve => {
+          finishTransition = resolve;
+        });
 
-        this._lastLoadedFloor    = floorModel;
-        this._lastLoadedBuilding = currentBld;
-        this.currentFloorModel   = floorModel;
-        this.currentFloor        = floorModel;
+        try {
+          const previousLoadedFloor = this._lastLoadedFloor;
+          const previousLoadedBuilding = this._lastLoadedBuilding;
+          const currentBld = this.currentBuilding;
 
-        const extractFloorNum = (name: string): number => {
-          const m = name.match(/piso\s*(\d)/i);
-          return m ? parseInt(m[1], 10) : 1;
-        };
+          this._lastLoadedFloor    = floorModel;
+          this._lastLoadedBuilding = currentBld;
+          this.currentFloorModel   = floorModel;
+          this.currentFloor        = floorModel;
 
-        // Solo cargar si no había nada cargado (primera carga) o si el piso o edificio realmente cambiaron
-        if (!previousLoadedFloor) {
-          await this.babylonSceneService.loadModel(floorModel, currentBld);
-        } else if (previousLoadedFloor !== floorModel || previousLoadedBuilding !== currentBld) {
-          const prevNum = extractFloorNum(previousLoadedFloor);
-          const nextNum = extractFloorNum(floorModel);
+          const extractFloorNum = (name: string): number => {
+            const m = name.match(/piso\s*(\d)/i);
+            return m ? parseInt(m[1], 10) : 1;
+          };
 
-          const wasSede = previousLoadedBuilding === 'S' || previousLoadedFloor.includes('Instituto3D') || previousLoadedFloor === 'Instituto3D-color.obj';
-          const isSede = currentBld === 'S' || floorModel.includes('Instituto3D') || floorModel === 'Instituto3D-color.obj';
+          // Solo cargar si no había nada cargado (primera carga) o si el piso o edificio realmente cambiaron
+          if (!previousLoadedFloor) {
+            await this.babylonSceneService.loadModel(floorModel, currentBld);
+          } else if (previousLoadedFloor !== floorModel || previousLoadedBuilding !== currentBld) {
+            const prevNum = extractFloorNum(previousLoadedFloor);
+            const nextNum = extractFloorNum(floorModel);
 
-          let direction: 'up' | 'down' | 'left' | 'right' | 'lateral-right' | 'lateral-left' = 'up';
-          let connectorOut: { x: number; y: number; z: number } | undefined;
-          let connectorIn: { x: number; y: number; z: number } | undefined;
+            const wasSede = previousLoadedBuilding === 'S' || previousLoadedFloor.includes('Instituto3D') || previousLoadedFloor === 'Instituto3D-color.obj';
+            const isSede = currentBld === 'S' || floorModel.includes('Instituto3D') || floorModel === 'Instituto3D-color.obj';
 
-          if (wasSede || isSede) {
-            // Sede -> Edificio o Edificio -> Sede
-            direction = isSede ? 'down' : 'up';
-          } else if (previousLoadedBuilding !== currentBld) {
-            // Moverse de un edificio a otro (ej. A -> B, B -> A, C -> D, D -> C)
-            // Si está en el mismo piso (o cruzando alas conectadas): TRANSICIÓN HORIZONTAL
-            direction = await this.mapNavService.getInterBuildingLateralDirection(
-              previousLoadedBuilding,
-              currentBld,
-              prevNum
-            );
-            try {
-              const cOut = await this.mapNavService.findConnectorToBuilding(previousLoadedBuilding, currentBld, `Piso ${prevNum}`);
-              const cIn = await this.mapNavService.findConnectorToBuilding(currentBld, previousLoadedBuilding, `Piso ${nextNum}`);
-              if (cOut?.position && cIn?.position) {
-                connectorOut = { x: cOut.position.x, y: cOut.position.y, z: cOut.position.z };
-                connectorIn = { x: cIn.position.x, y: cIn.position.y, z: cIn.position.z };
+            let direction: 'up' | 'down' | 'left' | 'right' | 'lateral-right' | 'lateral-left' = 'up';
+            let connectorOut: { x: number; y: number; z: number } | undefined;
+            let connectorIn: { x: number; y: number; z: number } | undefined;
+
+            if (wasSede || isSede) {
+              // Sede -> Edificio o Edificio -> Sede
+              direction = isSede ? 'down' : 'up';
+            } else if (previousLoadedBuilding !== currentBld) {
+              // Moverse de un edificio a otro (ej. A -> B, B -> A, C -> D, D -> C)
+              // Si está en el mismo piso (o cruzando alas conectadas): TRANSICIÓN HORIZONTAL
+              direction = await this.mapNavService.getInterBuildingLateralDirection(
+                previousLoadedBuilding,
+                currentBld,
+                prevNum
+              );
+              try {
+                const cOut = await this.mapNavService.findConnectorToBuilding(previousLoadedBuilding, currentBld, `Piso ${prevNum}`);
+                const cIn = await this.mapNavService.findConnectorToBuilding(currentBld, previousLoadedBuilding, `Piso ${nextNum}`);
+                if (cOut?.position && cIn?.position) {
+                  connectorOut = { x: cOut.position.x, y: cOut.position.y, z: cOut.position.z };
+                  connectorIn = { x: cIn.position.x, y: cIn.position.y, z: cIn.position.z };
+                }
+              } catch {
+                // Fallback automático integrado en babylonSceneService
               }
-            } catch {
-              // Fallback automático integrado en babylonSceneService
+            } else {
+              // Mismo edificio, diferente piso: TRANSICIÓN VERTICAL
+              direction = nextNum >= prevNum ? 'up' : 'down';
             }
-          } else {
-            // Mismo edificio, diferente piso: TRANSICIÓN VERTICAL
-            direction = nextNum >= prevNum ? 'up' : 'down';
+
+            await this.babylonSceneService.loadModelWithTransition(floorModel, currentBld, direction, connectorOut, connectorIn);
           }
 
-          await this.babylonSceneService.loadModelWithTransition(floorModel, currentBld, direction, connectorOut, connectorIn);
+          this.cd.detectChanges();
+        } finally {
+          finishTransition();
         }
-
-        this.cd.detectChanges();
       })
     );
 
@@ -466,6 +500,7 @@ export class Map3dContainerComponent implements AfterViewInit, OnDestroy {
     this.goToFloor(buildingId, floorNum);
   }
 async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
+    const pickSeq = ++this.meshPickSeq;
     try {
       const pt = pickResult?.pickedPoint;
       // Extraer estrictamente el cuerpo (número) y la sala por separado
@@ -574,18 +609,20 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
 
       if (isBibliotecaClick) {
         this.focusOnMeshIfNeeded(meshName);
-        this.selectedLocationInfo = {
-          nombre: 'Biblioteca',
-          desc: 'Biblioteca INACAP — Centro de Recursos para el Aprendizaje. Libros, computadores, salas de estudio y préstamo de material bibliográfico.',
-          edificio: 'A',
-          piso: 'Piso 2',
-          cuerpo: 31,
-          tipo: 'Servicio',
-          isStair: false
-        };
-        this.isDetailPanelOpen = true;
-        this.currentSalaText = 'Biblioteca';
-        this.currentCuerpoText = 'Cuerpo 31';
+        this.updateUi(() => {
+          this.selectedLocationInfo = {
+            nombre: 'Biblioteca',
+            desc: 'Biblioteca INACAP — Centro de Recursos para el Aprendizaje. Libros, computadores, salas de estudio y préstamo de material bibliográfico.',
+            edificio: 'A',
+            piso: 'Piso 2',
+            cuerpo: 31,
+            tipo: 'Servicio',
+            isStair: false
+          };
+          this.isDetailPanelOpen = true;
+          this.currentSalaText = 'Biblioteca';
+          this.currentCuerpoText = 'Cuerpo 31';
+        });
         if (pt) {
           console.log(
             `%c🏛️ ESPACIO IDENTIFICADO %c Biblioteca %c | Cuerpo: %cCuerpo 31%c | Tipo: Servicio | Edificio A - Piso 2`,
@@ -596,12 +633,14 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
             'color: #ccc;'
           );
         }
-        this.cd.detectChanges();
         return;
       }
 
       // Consultar información dinámica de la locación en Firestore
       const info = await this.mapNavService.getLocationInfoByMeshNameAsync(meshName);
+      if (pickSeq !== this.meshPickSeq) {
+        return;
+      }
 
       if (info && info.nombre !== 'Espacio no registrado') {
         // Si el documento en Firestore es de tipo Escalera, abrir el selector de pisos
@@ -614,18 +653,20 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
 
         // Es una sala, laboratorio, oficina o servicio registrado
         this.focusOnMeshIfNeeded(meshName);
-        this.selectedLocationInfo = info;
-        this.isDetailPanelOpen = true;
+        this.updateUi(() => {
+          this.selectedLocationInfo = { ...info };
+          this.isDetailPanelOpen = true;
 
-        // Separar estrictamente la sala del cuerpo
-        this.currentSalaText = info.nombre || salaLabel || '';
-        if (info.cuerpo !== undefined && info.cuerpo !== null && info.cuerpo !== '' && info.cuerpo !== 0 && info.cuerpo !== '0') {
-          this.currentCuerpoText = `Cuerpo ${info.cuerpo}`;
-        } else if (cLabel) {
-          this.currentCuerpoText = cLabel;
-        } else {
-          this.currentCuerpoText = 'Sin cuerpo asignado';
-        }
+          // Separar estrictamente la sala del cuerpo
+          this.currentSalaText = info.nombre || salaLabel || '';
+          if (info.cuerpo !== undefined && info.cuerpo !== null && info.cuerpo !== '' && info.cuerpo !== 0 && info.cuerpo !== '0') {
+            this.currentCuerpoText = `Cuerpo ${info.cuerpo}`;
+          } else if (cLabel) {
+            this.currentCuerpoText = cLabel;
+          } else {
+            this.currentCuerpoText = 'Sin cuerpo asignado';
+          }
+        });
 
         if (pt) {
           console.log(
@@ -637,7 +678,6 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
             'color: #ccc;'
           );
         }
-        this.cd.detectChanges();
       } else {
         // No está en Firestore para este edificio/piso
         this.currentSalaText = salaLabel || '';
@@ -671,8 +711,32 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
           ? baseNameMatch[0].toLowerCase()
           : (meshName || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
 
-    const isFirstFloor = this.currentFloor === this.firstFloorModel || this.currentFloor === this.buildingBFirstFloorModel || this.currentFloor === this.buildingCFirstFloorModel || this.currentFloor === this.buildingDFirstFloorModel || this.currentFloor === this.buildingEFirstFloorModel || this.currentFloor === this.buildingFFirstFloorModel || this.currentFloor === this.buildingGFirstFloorModel;
-    const isSecondFloor = this.currentFloor === this.secondFloorModel || this.currentFloor === this.buildingBSecondFloorModel || this.currentFloor === this.buildingCSecondFloorModel || this.currentFloor === this.buildingDSecondFloorModel || this.currentFloor === this.buildingESecondFloorModel || this.currentFloor === this.buildingGEntrepisoFloorModel || this.currentFloor === this.buildingGSecondFloorModel;
+    const isFirstFloor = [
+      this.firstFloorModel,
+      this.buildingBFirstFloorModel,
+      this.buildingCFirstFloorModel,
+      this.buildingDFirstFloorModel,
+      this.buildingEFirstFloorModel,
+      this.buildingFFirstFloorModel,
+      this.buildingGFirstFloorModel,
+      this.buildingHFirstFloorModel,
+      this.buildingJFirstFloorModel,
+      this.buildingKFirstFloorModel,
+      this.buildingLFirstFloorModel,
+      this.buildingMFirstFloorModel
+    ].includes(this.currentFloor);
+    const isSecondFloor = [
+      this.secondFloorModel,
+      this.buildingBSecondFloorModel,
+      this.buildingCSecondFloorModel,
+      this.buildingDSecondFloorModel,
+      this.buildingESecondFloorModel,
+      this.buildingFSecondFloorModel,
+      this.buildingGEntrepisoFloorModel,
+      this.buildingGSecondFloorModel,
+      this.buildingJSecondFloorModel,
+      this.buildingKSecondFloorModel
+    ].includes(this.currentFloor);
     const isThirdFloor = this.currentFloor === this.thirdFloorModel || this.currentFloor === this.buildingBThirdFloorModel || this.currentFloor === this.buildingGThirdFloorModel;
 
     const shouldFocus = (
@@ -681,6 +745,21 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     );
 
     if (!shouldFocus) {
+      return;
+    }
+
+    // En Edificio C Piso 2, cuerpo18 (C_P2_Grupo_18) corresponde a la envolvente general, sin animación de enfoque
+    if (this.currentBuilding === 'C' && !isFirstFloor && normalizedMeshName === 'cuerpo18') {
+      return;
+    }
+
+    // En Edificio E, cuerpo13 (Piso 1) y cuerpo4 (Piso 2) corresponden a la envolvente general
+    if (this.currentBuilding === 'E' && ((isFirstFloor && normalizedMeshName === 'cuerpo13') || (isSecondFloor && normalizedMeshName === 'cuerpo4'))) {
+      return;
+    }
+
+    // En Edificio D, cuerpo3 (Piso 1) y cuerpo13 (Piso 2) corresponden a la envolvente general
+    if (this.currentBuilding === 'D' && ((isFirstFloor && normalizedMeshName === 'cuerpo3') || (isSecondFloor && normalizedMeshName === 'cuerpo13'))) {
       return;
     }
 
@@ -693,38 +772,50 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
 
     let shouldFlip = false;
     if (this.currentBuilding === 'C') {
-      const buildingCFlipped = ['cuerpo10', 'cuerpo11'];
+      const buildingCFlipped = isFirstFloor ? ['cuerpo10', 'cuerpo11'] : ['cuerpo1', 'cuerpo9'];
       shouldFlip = buildingCFlipped.includes(normalizedMeshName);
+    } else if (this.currentBuilding === 'D' || this.currentBuilding === 'E') {
+      shouldFlip = false;
+    } else if (this.currentBuilding === 'B' && isSecondFloor) {
+      shouldFlip = false;
     } else if (isFirstFloor) {
       shouldFlip = flippedBodiesFirstFloor.includes(normalizedMeshName);
-                        } else if (isThirdFloor && this.currentBuilding === 'B') {
+    } else if (isThirdFloor && this.currentBuilding === 'B') {
       const buildingBThirdFloorFlipped = ['cuerpo7', 'cuerpo4', 'cuerpo1', 'cuerpo5'];
       shouldFlip = buildingBThirdFloorFlipped.includes(normalizedMeshName);
     } else if (isSecondFloor || isThirdFloor) {
       const side = this.babylonSceneService.getMeshFacingSide(meshName, 'z');
-      const invertForBuildingB = this.currentBuilding === 'B';
-      shouldFlip = invertForBuildingB ? side === -1 : side === 1;
+      shouldFlip = side === 1;
     }
 
-    const baseAlphaSecondFloor = Math.PI / 2;
+    const baseAlphaSecondFloor = this.currentBuilding === 'B' ? -Math.PI / 2 : Math.PI / 2;
     const baseAlphaThirdFloorA = Math.PI / 2;
     const baseAlphaThirdFloorB = 0;
     const baseAlphaBuildingC = Math.PI;
-    const buildingCReversedBodies = ['cuerpo13', 'cuerpo14'];
+    const buildingCPerpendicularBodies = isFirstFloor ? ['cuerpo13', 'cuerpo14'] : ['cuerpo12', 'cuerpo13'];
+    const buildingDSide = this.currentBuilding === 'D'
+      ? this.babylonSceneService.getMeshFacingSide(meshName, 'x')
+      : null;
+    const buildingESide = this.currentBuilding === 'E'
+      ? this.babylonSceneService.getMeshFacingSide(meshName, 'z')
+      : null;
     const currentBaseAlpha = this.currentBuilding === 'C'
-      ? (buildingCReversedBodies.includes(normalizedMeshName) ? 1.5 : baseAlphaBuildingC)
-      : (this.currentBuilding === 'D' || this.currentBuilding === 'E'
-        ? 0
-        : (isSecondFloor
-          ? baseAlphaSecondFloor
-          : (isThirdFloor
-            ? (this.currentBuilding === 'B' ? baseAlphaThirdFloorB : baseAlphaThirdFloorA)
-            : Math.PI / 2)));
+      ? (isFirstFloor && normalizedMeshName === 'cuerpo3'
+        ? -Math.PI / 2
+        : (buildingCPerpendicularBodies.includes(normalizedMeshName) ? Math.PI / 2 : baseAlphaBuildingC))
+      : (this.currentBuilding === 'E'
+        ? (buildingESide === 1 ? -Math.PI / 2 : Math.PI / 2)
+        : (this.currentBuilding === 'D'
+          ? (buildingDSide === 1 ? Math.PI : 0)
+          : (isSecondFloor
+            ? baseAlphaSecondFloor
+            : (isThirdFloor
+              ? (this.currentBuilding === 'B' ? baseAlphaThirdFloorB : baseAlphaThirdFloorA)
+              : Math.PI / 2))));
 
-            const isBuildingBFirstFloorTarget = this.currentBuilding === 'B' && this.currentFloor === this.buildingBFirstFloorModel;
-    const zoomRadius = isBuildingBFirstFloorTarget ? 15 : 15;
+    const zoomRadius = this.currentBuilding === 'C' ? 9 : ((this.currentBuilding === 'D' || this.currentBuilding === 'E') ? 11 : 15);
 
-        if (isFirstFloor) {
+    if (isFirstFloor && this.currentBuilding !== 'C' && this.currentBuilding !== 'D' && this.currentBuilding !== 'E') {
       this.babylonSceneService.focusOnMesh(meshName, zoomRadius, 1800, shouldFlip);
     } else {
       this.babylonSceneService.focusOnMesh(meshName, zoomRadius, 1800, shouldFlip, currentBaseAlpha);
@@ -790,7 +881,8 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     this.clearNavSteps();
     const result = await this.mapNavService.calculateRoute(
       destinationName,
-      (locName, cuerpoId) => this.babylonSceneService.getMeshWorldPosition(locName, cuerpoId)
+      (locName, cuerpoId) => this.babylonSceneService.getMeshWorldPosition(locName, cuerpoId),
+      (building) => this.babylonSceneService.getBuildingWorldCenterInSede(building)
     );
     if (!result) {
       this.destinationCoordinatesText = `No se encontró la locación '${destinationName}'.`;
@@ -805,7 +897,178 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     // para dejar libre el espacio de las indicaciones a la izquierda.
     this.closeDetailPanel();
 
-    if (result.isInterBuilding && result.leg1Points && result.leg2Points) {
+    if (result.isSedeNavigation) {
+      // ══════════════════════════════════════════════════════════════════════
+      // NAVEGACIÓN DESDE LA SEDE PRINCIPAL
+      // ══════════════════════════════════════════════════════════════════════
+      if (!result.hasSedeAccess) {
+        this.activeRouteBreadcrumb = `Sede Renca ➔ Edif. ${result.edificio} (Acceso no definido)`;
+        this.multiLegStepperVisible = false;
+        this.stepperSteps = [];
+        this.searchStatus = result.sedeMissingAccessMessage || `El acceso al Edificio ${result.edificio} no está definido en la Sede.`;
+        this.destinationCoordinatesText = result.statusText;
+        this.babylonSceneService.setDestinationMarker(result.coord);
+
+        const cb = this.buildNavSteps(result.routePoints, destinationName);
+        this.cd.detectChanges();
+        await this.babylonSceneService.drawAnimatedRoute(result.routePoints, true, cb, false, {
+          preserveIndividualY: true,
+          straightSegments: true,
+          isSedeRoute: true
+        });
+        this.cd.detectChanges();
+        return;
+      }
+
+      if (result.isSedeOnlyDestination) {
+        this.activeRouteBreadcrumb = `Sede Renca ➔ ${destinationName}`;
+        this.multiLegStepperVisible = false;
+        this.stepperSteps = [];
+        this.destinationCoordinatesText = result.statusText;
+        this.babylonSceneService.setDestinationMarker(result.coord);
+
+        const cb = this.buildNavSteps(result.routePoints, destinationName);
+        this.cd.detectChanges();
+        await this.babylonSceneService.drawAnimatedRoute(result.routePoints, true, cb, false, {
+          preserveIndividualY: true,
+          straightSegments: true,
+          isSedeRoute: true
+        });
+      } else if (result.leg1Points && result.leg2Points && result.targetBuilding) {
+        this.isMultiFloorNavigating = true;
+        try {
+          this.babylonSceneService.clearDestinationMarker();
+
+          const targetBld = result.targetBuilding;
+          const targetFloor = result.targetFloor || result.piso;
+          const accessLabel = result.sedeAccessName || 'Acceso';
+
+          this.activeRouteBreadcrumb = `Sede Renca ➔ ${accessLabel} ➔ Edif. ${targetBld} (${targetFloor})`;
+          this.multiLegStepperVisible = true;
+
+          if (result.needsFloorChangeInTarget && result.leg3Points) {
+            this.stepperSteps = [
+              { number: 1, label: `Sede → ${accessLabel}`, done: false, active: true },
+              { number: 2, label: `Edif. ${targetBld} (Escalera)`, done: false, active: false },
+              { number: 3, label: `Destino ${targetFloor}`, done: false, active: false }
+            ];
+          } else {
+            this.stepperSteps = [
+              { number: 1, label: `Sede → ${accessLabel}`, done: false, active: true },
+              { number: 2, label: `Entrada Edif. ${targetBld}`, done: false, active: false },
+              { number: 3, label: `Llegada a Destino`, done: false, active: false }
+            ];
+          }
+
+          // Tramo 1: Recorrido por la Sede hasta el acceso del edificio
+          this.destinationCoordinatesText = `Camina por la Sede hacia ${accessLabel} (Edificio ${targetBld})...`;
+          const cb1 = this.buildNavSteps(
+            result.leg1Points,
+            destinationName,
+            `Paso 1: Sede hacia ${accessLabel}`
+          );
+          this.cd.detectChanges();
+          await this.babylonSceneService.drawAnimatedRoute(result.leg1Points, true, cb1, false, {
+            preserveIndividualY: true,
+            straightSegments: true,
+            isSedeRoute: true
+          });
+
+          // Pausar en el acceso del edificio esperando confirmación manual →
+          await this.waitForFloorTransition(`Entrar al Edificio ${targetBld} →`);
+
+          if (this.stepperSteps.length > 1) {
+            this.stepperSteps[0].done = true;
+            this.stepperSteps[0].active = false;
+            this.stepperSteps[1].active = true;
+          }
+
+          // Transición 3D desde Sede hacia Piso 1 del edificio destino
+          this.destinationCoordinatesText = `Entrando al Edificio ${targetBld} por ${accessLabel}...`;
+          this.cd.detectChanges();
+
+          const entryFloorModel = this.resolveFloorModel(targetBld, 'Piso 1');
+          this.currentBuilding = targetBld;
+          this.currentFloor = entryFloorModel;
+          this.currentFloorModel = entryFloorModel;
+          this._lastLoadedFloor = entryFloorModel;
+          this._lastLoadedBuilding = targetBld;
+          this.mapNavService.setBuilding(targetBld);
+          this.mapNavService.setFloor(entryFloorModel);
+          this.cd.detectChanges();
+
+          await this.babylonSceneService.loadModelWithTransition(entryFloorModel, targetBld, 'up');
+
+          if (result.needsFloorChangeInTarget && result.leg3Points) {
+            // Tramo 2: Desde el acceso de entrada en Piso 1 hacia la escalera
+            this.destinationCoordinatesText = `Paso 2: Dirígete a la ${result.stairNameInTarget || 'escalera'}...`;
+            const cb2 = this.buildNavSteps(
+              result.leg2Points,
+              destinationName,
+              `Paso 2: Escalera hacia ${targetFloor}`
+            );
+            this.cd.detectChanges();
+            await this.babylonSceneService.drawAnimatedRoute(result.leg2Points, true, cb2, true);
+
+            const vertAction = result.verticalDirection === 'up' ? 'Subir' : 'Bajar';
+            await this.waitForFloorTransition(`${vertAction} a ${targetFloor} →`);
+
+            if (this.stepperSteps.length > 2) {
+              this.stepperSteps[1].done = true;
+              this.stepperSteps[1].active = false;
+              this.stepperSteps[2].active = true;
+            }
+
+            this.destinationCoordinatesText = `${vertAction === 'Subir' ? 'Subiendo' : 'Bajando'} a ${targetFloor}...`;
+            this.cd.detectChanges();
+
+            const finalFloorModel = this.resolveFloorModel(targetBld, targetFloor);
+            this.currentFloor = finalFloorModel;
+            this.currentFloorModel = finalFloorModel;
+            this._lastLoadedFloor = finalFloorModel;
+            this._lastLoadedBuilding = targetBld;
+            this.mapNavService.setFloor(finalFloorModel);
+            this.cd.detectChanges();
+
+            await this.babylonSceneService.loadModelWithTransition(
+              finalFloorModel,
+              targetBld,
+              result.verticalDirection || 'up'
+            );
+
+            // Tramo 3: Desde la escalera hasta la sala destino
+            this.destinationCoordinatesText = `Paso 3: Continúa hacia ${destinationName}`;
+            const cb3 = this.buildNavSteps(
+              result.leg3Points,
+              destinationName,
+              `Paso 3: en ${targetFloor}`
+            );
+            this.cd.detectChanges();
+
+            this.babylonSceneService.setDestinationMarker(result.coord);
+            await this.babylonSceneService.drawAnimatedRoute(result.leg3Points, true, cb3);
+            this.stepperSteps.forEach(s => { s.done = true; s.active = false; });
+            this.destinationCoordinatesText = result.statusText;
+          } else {
+            // Tramo 2: Desde el acceso de entrada en Piso 1 directo a la sala destino
+            this.destinationCoordinatesText = `Paso 2: Continúa hacia ${destinationName}`;
+            const cb2 = this.buildNavSteps(
+              result.leg2Points,
+              destinationName,
+              `Paso 2: desde ${accessLabel}`
+            );
+            this.cd.detectChanges();
+
+            this.babylonSceneService.setDestinationMarker(result.coord);
+            await this.babylonSceneService.drawAnimatedRoute(result.leg2Points, true, cb2, true);
+            this.stepperSteps.forEach(s => { s.done = true; s.active = false; });
+            this.destinationCoordinatesText = result.statusText;
+          }
+        } finally {
+          this.isMultiFloorNavigating = false;
+        }
+      }
+    } else if (result.isInterBuilding && result.leg1Points && result.leg2Points) {
       // ══════════════════════════════════════════════════════════════════════
       // NAVEGACIÓN INTER-EDIFICIO SECUENCIAL (TRANSICIÓN LATERAL)
       // ══════════════════════════════════════════════════════════════════════
@@ -1044,7 +1307,7 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
 
         if (!alreadyOnCorrectFloor) {
           this.switchFloorByPisoName(result.piso, result.edificio);
-          await new Promise(r => setTimeout(r, 600));
+          await this.activeFloorTransitionPromise;
         }
       }
       this.destinationCoordinatesText = result.statusText;
@@ -1071,8 +1334,6 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
         piso: result.piso,
       };
       this.mapNavService.setSelectedLocation(this.selectedLocationInfo);
-      const targetMeshName = (loc as any).MeshName || (loc as any).meshName || (loc as any).Cuerpo ? `cuerpo${(loc as any).Cuerpo}` : destinationName;
-      setTimeout(() => this.focusOnMeshIfNeeded(targetMeshName), 600);
     }
 
     this.cd.detectChanges();
@@ -1097,7 +1358,9 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     }
 
     if (segmentIndex === 0) {
-      return 'Sal por la entrada principal';
+      return this.currentBuilding === 'S'
+        ? 'Dirígete hacia la ruta principal de la Sede'
+        : 'Sal por la entrada principal';
     }
 
     // Detectar eje dominante del segmento actual
@@ -1215,6 +1478,7 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
             this.clearNavSteps();
             this.babylonSceneService.clearGuideArrows();
             this.babylonSceneService.clearDestinationMarker();
+            this.babylonSceneService.zoomOutToBuildingOverview();
             this.cd.detectChanges();
           }, 3500);
         }
@@ -1363,7 +1627,23 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
             ? this.buildingESecondFloorModel
             : this.buildingEFirstFloorModel
         : this.currentBuilding === 'F'
-          ? this.buildingFFirstFloorModel
+          ? floorKey === 'second'
+            ? this.buildingFSecondFloorModel
+            : this.buildingFFirstFloorModel
+        : this.currentBuilding === 'H'
+          ? this.buildingHFirstFloorModel
+        : this.currentBuilding === 'J'
+          ? floorKey === 'second'
+            ? this.buildingJSecondFloorModel
+            : this.buildingJFirstFloorModel
+        : this.currentBuilding === 'K'
+          ? floorKey === 'second'
+            ? this.buildingKSecondFloorModel
+            : this.buildingKFirstFloorModel
+        : this.currentBuilding === 'L'
+          ? this.buildingLFirstFloorModel
+        : this.currentBuilding === 'M'
+          ? this.buildingMFirstFloorModel
         : this.currentBuilding === 'G'
           ? (floorKey === 'third' || floorKey === 'floor_3' || floorKey === '3')
             ? this.buildingGThirdFloorModel
@@ -1495,6 +1775,12 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
       return;
     }
 
+    // Si el usuario está en la Sede y pidió ruta automática, iniciar directamente desde la Sede
+    if (loc.autoRoute && this.currentBuilding === 'S') {
+      await this.onDestinationSelected(loc.nombre);
+      return;
+    }
+
     // 1. Cambiar de piso/edificio si no coincide con el actual
     const currentFloorDef = this.buildingRegistry.getFloor(this.currentBuilding, this.currentFloor);
     const currentFloorNum = currentFloorDef?.number || 1;
@@ -1502,8 +1788,8 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
 
     if (needsChange) {
       this.goToFloor(buildingId, floorNum);
-      // Esperar a que el modelo .obj cargue en la escena BabylonJS
-      await new Promise(resolve => setTimeout(resolve, 750));
+      // Esperar a que termine la carga del modelo y la transición 3D antes de enfocar
+      await this.activeFloorTransitionPromise;
     }
 
     // 2. Resolver malla en BabylonJS
@@ -1518,12 +1804,14 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     // Buscar la malla en la escena (aprovechando el resolver inteligente de getMeshByName)
     const mesh = this.babylonSceneService.getMeshByName(targetMeshName);
 
-    // 3. Enfocar cámara sobre el cuerpo 3D
-    if (mesh) {
-      this.focusOnMeshIfNeeded(mesh.name);
-    } else if (loc.coordenadas) {
-      const targetVec = new BABYLON.Vector3(loc.coordenadas.x, loc.coordenadas.y, loc.coordenadas.z);
-      this.animateCameraFocus(targetVec, 15);
+    // 3. Enfocar cámara sobre el cuerpo 3D (solo si no se va a iniciar ruta inmediata)
+    if (!loc.autoRoute) {
+      if (mesh) {
+        this.focusOnMeshIfNeeded(mesh.name);
+      } else if (loc.coordenadas) {
+        const targetVec = new BABYLON.Vector3(loc.coordenadas.x, loc.coordenadas.y, loc.coordenadas.z);
+        this.animateCameraFocus(targetVec, 15);
+      }
     }
 
     // 4. Establecer información y abrir el panel de detalle de locación
@@ -1953,31 +2241,27 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     if (!this.scene) return;
 
     const modelName = this.currentFloor;
-    const isBuildingB = [this.buildingBFirstFloorModel, this.buildingBSecondFloorModel, this.buildingBThirdFloorModel].includes(modelName);
-    const isBuildingC = [this.buildingCFirstFloorModel, this.buildingCSecondFloorModel].includes(modelName) || modelName.includes('Edificio C');
-    const isBuildingD = [this.buildingDFirstFloorModel, this.buildingDSecondFloorModel].includes(modelName) || modelName.includes('Edificio D');
-    const isBuildingE = [this.buildingEFirstFloorModel, this.buildingESecondFloorModel].includes(modelName) || modelName.includes('Edificio E');
-    const isBuildingF = modelName === this.buildingFFirstFloorModel || modelName.includes('Edificio F');
-    const isBuildingG = [this.buildingGFirstFloorModel, this.buildingGEntrepisoFloorModel, this.buildingGSecondFloorModel, this.buildingGThirdFloorModel].includes(modelName) || modelName.includes('Edificio G');
     const isSede = this.isSedeModel(modelName);
+    const matchedBld = !isSede
+      ? this.buildingRegistry.getAllBuildings().find(b =>
+          b.id !== 'S' && b.floors.some(f => f.modelFile.toLowerCase() === modelName.toLowerCase())
+        )
+      : undefined;
+    const matchedFloor = matchedBld?.floors.find(f => f.modelFile.toLowerCase() === modelName.toLowerCase());
+
+    const isBuildingB = matchedBld?.id === 'B' || [this.buildingBFirstFloorModel, this.buildingBSecondFloorModel, this.buildingBThirdFloorModel].includes(modelName);
+    const isBuildingC = matchedBld?.id === 'C' || modelName.includes('Edificio C');
+    const isBuildingD = matchedBld?.id === 'D' || modelName.includes('Edificio D');
+    const isBuildingE = matchedBld?.id === 'E' || modelName.includes('Edificio E');
+    const isBuildingF = matchedBld?.id === 'F' || modelName.includes('Edificio F') || modelName.includes('Edificio_F');
+    const isBuildingG = matchedBld?.id === 'G' || modelName.includes('Edificio G');
+
     const modelRoot = isSede
       ? '/assets/3d-models/sede/'
-      : isBuildingB
-        ? '/assets/3d-models/Edificio B/'
-        : isBuildingC
-          ? '/assets/3d-models/Edificio C/'
-          : isBuildingD
-            ? '/assets/3d-models/Edificio D/'
-            : isBuildingE
-              ? '/assets/3d-models/Edificio E/'
-              : isBuildingF
-                ? '/assets/3d-models/Edificio F/'
-                : isBuildingG
-                  ? '/assets/3d-models/Edificio G/'
-                  : '/assets/3d-models/Edificio A/';
+      : matchedFloor?.modelDir || '/assets/3d-models/Edificio A/';
 
     // Actualizar el edificio actual
-    this.currentBuilding = isSede ? 'S' : (isBuildingB ? 'B' : (isBuildingC ? 'C' : (isBuildingD ? 'D' : (isBuildingE ? 'E' : (isBuildingF ? 'F' : (isBuildingG ? 'G' : 'A'))))));
+    this.currentBuilding = isSede ? 'S' : (matchedBld?.id || 'A');
 
     try {
       const result = await BABYLON.SceneLoader.ImportMeshAsync(
@@ -1993,8 +2277,10 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
       const allNodes = new BABYLON.TransformNode('modelRoot', this.scene);
       // guardar referencia para centrar la cámara mientras el modelo rote
       this.modelRoot = allNodes;
-      // Rotar el objeto para que el lado derecho quede al frente (90° en Y para Sede y Edificio C)
-      allNodes.rotation = (isSede || isBuildingC || isBuildingD || isBuildingE || isBuildingG) ? new BABYLON.Vector3(0, -Math.PI / 2, 0) : new BABYLON.Vector3(-Math.PI / 2, Math.PI, 0);
+      // Rotar el objeto para que el lado derecho quede al frente (90° en Y para modelos Y-up)
+      const isYUp = isSede || isBuildingC || isBuildingD || isBuildingE || isBuildingF || isBuildingG ||
+        ['H', 'J', 'K', 'L', 'M'].includes(this.currentBuilding);
+      allNodes.rotation = isYUp ? new BABYLON.Vector3(0, -Math.PI / 2, 0) : new BABYLON.Vector3(-Math.PI / 2, Math.PI, 0);
 
       meshes.forEach((mesh, index) => {
         mesh.isVisible = true;
@@ -2371,8 +2657,10 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
   }
 
   closeDetailPanel(): void {
-    this.isDetailPanelOpen = false;
-    this.selectedLocationInfo = null;
+    this.updateUi(() => {
+      this.isDetailPanelOpen = false;
+      this.selectedLocationInfo = null;
+    });
   }
 
   ngOnDestroy(): void {

@@ -8,6 +8,7 @@ import * as BABYLON from 'babylonjs';
 
 export const INACAPITO_MODEL_URL = 'assets/3d-models/Inacapito/inacapito_walking.glb';
 export const INACAPITO_DEFAULT_SCALE = 80;
+export const INACAPITO_SEDE_SCALE = 140;
 export const ROUTE_LINE_COLOR = new BABYLON.Color3(0.92, 0.12, 0.12);
 
 @Injectable({
@@ -37,6 +38,7 @@ export class InacapitoGuideService {
   private currentWorldPoints: BABYLON.Vector3[] = [];
   private activeStepIndex = 0;
   private isCurrentEntranceTransition = false;
+  private isSedeRouteActive = false;
 
   // Control de animación de movimiento
   private walkObserver: BABYLON.Observer<BABYLON.Scene> | null = null;
@@ -74,12 +76,14 @@ export class InacapitoGuideService {
   public async setupRoute(
     scene: BABYLON.Scene,
     worldPoints: BABYLON.Vector3[],
-    isEntranceTransition = false
+    isEntranceTransition = false,
+    isSedeRoute = false
   ): Promise<BABYLON.AbstractMesh[]> {
     this.clear();
     this.currentScene = scene;
     this.currentWorldPoints = worldPoints.map(p => p.clone());
     this.isCurrentEntranceTransition = isEntranceTransition;
+    this.isSedeRouteActive = isSedeRoute;
 
     if (worldPoints.length < 2) {
       return [];
@@ -103,8 +107,10 @@ export class InacapitoGuideService {
       if (segDist <= 0.05) continue;
 
       const segDir = to.subtract(from).normalize();
-      const dashLength = 0.22;
-      const gapLength  = 0.14;
+      const scaleFactor = this.isSedeRouteActive ? 2.8 : 1;
+      const dashLength = 0.22 * scaleFactor;
+      const gapLength  = 0.14 * scaleFactor;
+      const tubeRadius = this.isSedeRouteActive ? 0.11 : 0.045;
       const stepDist   = dashLength + gapLength;
 
       const mat = new BABYLON.StandardMaterial(`inacapitoRouteMat_${i}`, scene);
@@ -126,7 +132,7 @@ export class InacapitoGuideService {
 
           const tube = BABYLON.MeshBuilder.CreateTube(`inacapitoRouteDash_${i}_${dashIndex}`, {
             path: [p1, p2],
-            radius: 0.045, // grosor nítido y visible
+            radius: tubeRadius, // grosor nítido y visible
             tessellation: 8,
             cap: BABYLON.Mesh.CAP_ALL,
             updatable: false
@@ -180,24 +186,24 @@ export class InacapitoGuideService {
             if (m.material instanceof BABYLON.PBRMaterial) {
               const pbr = m.material.clone(`inacapitoRedPBR_${m.name}`) as BABYLON.PBRMaterial;
               pbr.albedoTexture = null;
-              pbr.albedoColor = new BABYLON.Color3(0.95, 0.12, 0.12); // Rojo institucional INACAP
-              pbr.emissiveColor = new BABYLON.Color3(0.35, 0.08, 0.08); // Brillo tenue rojo para destacar en el mapa
+              pbr.albedoColor = new BABYLON.Color3(1.0, 0.02, 0.02); // Rojo intenso
+              pbr.emissiveColor = new BABYLON.Color3(0.55, 0.0, 0.0); // Brillo rojo intenso para destacar en el mapa
               pbr.roughness = 0.4;
               pbr.metallic = 0.1;
               m.material = pbr;
             } else if (m.material instanceof BABYLON.StandardMaterial) {
               const std = m.material.clone(`inacapitoRedStd_${m.name}`) as BABYLON.StandardMaterial;
               std.diffuseTexture = null;
-              std.diffuseColor = new BABYLON.Color3(0.95, 0.12, 0.12);
-              std.emissiveColor = new BABYLON.Color3(0.35, 0.08, 0.08);
+              std.diffuseColor = new BABYLON.Color3(1.0, 0.02, 0.02);
+              std.emissiveColor = new BABYLON.Color3(0.55, 0.0, 0.0);
               m.material = std;
             }
           }
         });
       });
 
-      // Escalar al tamaño deseado (300% de la escala inicial)
-      const scale = INACAPITO_DEFAULT_SCALE;
+      // Escalar al tamaño deseado
+      const scale = this.isSedeRouteActive ? INACAPITO_SEDE_SCALE : INACAPITO_DEFAULT_SCALE;
       rootNode.scaling = new BABYLON.Vector3(scale, scale, scale);
 
       // Configurar animación de caminar
@@ -236,6 +242,17 @@ export class InacapitoGuideService {
     };
 
     return createdMeshes;
+  }
+
+  private activeDirection: BABYLON.Vector3 | null = null;
+
+  public getCurrentPosition(): BABYLON.Vector3 | null {
+    if (!this.activeRootNode || this.activeRootNode.isDisposed()) return null;
+    return this.activeRootNode.position.clone();
+  }
+
+  public getWalkDirection(): BABYLON.Vector3 | null {
+    return this.activeDirection ? this.activeDirection.clone() : null;
   }
 
   /**
@@ -309,6 +326,8 @@ export class InacapitoGuideService {
     const scene = this.currentScene;
 
     // Orientar a Inacapito hacia el destino del segmento (manteniendo eje Y)
+    const dir = new BABYLON.Vector3(to.x - from.x, 0, to.z - from.z);
+    this.activeDirection = dir.lengthSquared() > 0.0001 ? dir.normalize() : this.activeDirection;
     const lookTarget = new BABYLON.Vector3(to.x, from.y, to.z);
     rootNode.position.copyFrom(from);
     rootNode.lookAt(lookTarget);
@@ -319,8 +338,10 @@ export class InacapitoGuideService {
     }
 
     const distance = BABYLON.Vector3.Distance(from, to);
-    const speed = 1.6; // unidades por segundo
-    const durationMs = Math.max(1200, Math.min(4500, (distance / speed) * 1000));
+    const speed = this.isSedeRouteActive ? 6.5 : 1.6; // unidades por segundo
+    const durationMs = this.isSedeRouteActive
+      ? Math.max(900, Math.min(3600, (distance / speed) * 1000))
+      : Math.max(1200, Math.min(4500, (distance / speed) * 1000));
 
     let startTime = performance.now();
 
@@ -342,7 +363,8 @@ export class InacapitoGuideService {
       // Zancada de entrada natural al aparecer desde el conector inter-edificio
       if (this.isCurrentEntranceTransition && expectedStepIdx === 0) {
         const entranceFactor = Math.min(1.0, progress / 0.35);
-        const curScale = INACAPITO_DEFAULT_SCALE * (0.82 + 0.18 * entranceFactor);
+        const baseScale = this.isSedeRouteActive ? INACAPITO_SEDE_SCALE : INACAPITO_DEFAULT_SCALE;
+        const curScale = baseScale * (0.82 + 0.18 * entranceFactor);
         rootNode.scaling.set(curScale, curScale, curScale);
       }
 
@@ -427,6 +449,7 @@ export class InacapitoGuideService {
    */
   public clear(): void {
     this.stopCurrentWalk();
+    this.activeDirection = null;
 
     if (this.activeAnimationGroup) {
       this.activeAnimationGroup.stop();
@@ -457,6 +480,7 @@ export class InacapitoGuideService {
 
     this.currentWorldPoints = [];
     this.activeStepIndex = 0;
+    this.isSedeRouteActive = false;
     this.currentScene = null;
   }
 }

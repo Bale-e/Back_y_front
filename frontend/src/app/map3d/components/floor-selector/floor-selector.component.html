@@ -6,22 +6,34 @@
 
   <div class="floor-action__dialog" [class.visible]="isDialogVisible">
     <ng-container *ngIf="currentBuilding !== 'S'; else selectBuildingTpl">
-      <p class="dialog-title">¿A qué piso quieres ir?</p>
+      <div class="dialog-header">
+        <span class="dialog-title">Pisos · Edificio {{ currentBuilding }}</span>
+        <button class="dialog-close-x" type="button" (click)="closeDialog()" aria-label="Cerrar">✕</button>
+      </div>
       <div class="floor-action__dialog-buttons">
         <button *ngFor="let floor of availableFloors" type="button" (click)="selectFloorItem(floor)">
           {{ floor.label }}
         </button>
-        <button type="button" (click)="selectBuilding('S')">🏛️ Mapa principal</button>
+        <button class="main-map-btn" type="button" (click)="selectBuilding('S')">🏛️ Mapa principal</button>
       </div>
     </ng-container>
     <ng-template #selectBuildingTpl>
-      <p class="dialog-title">Seleccionar Edificio</p>
-      <div class="floor-action__dialog-buttons">
-        <button *ngFor="let bld of availableBuildings" type="button" (click)="selectBuilding(bld.id)">
-          {{ bld.name }}
+      <div class="dialog-header">
+        <span class="dialog-title">Edificios</span>
+        <button class="dialog-close-x" type="button" (click)="closeDialog()" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="building-grid">
+        <button
+          *ngFor="let bld of availableBuildings"
+          class="building-tile"
+          type="button"
+          [title]="bld.name"
+          (click)="selectBuilding(bld.id)"
+        >
+          <span class="building-tile__letter">{{ bld.id }}</span>
+          <span class="building-tile__sub">Edif.</span>
         </button>
       </div>
     </ng-template>
-    <button class="floor-action__dialog-close" type="button" (click)="closeDialog()">Cancelar</button>
   </div>
 </div>
