@@ -254,6 +254,19 @@ export class BabylonSceneService implements OnDestroy {
     canvas.addEventListener('touchmove', onInteraction, { passive: true });
   }
 
+    // Recorrido automático de Inacapito: el contenedor indica cuándo repetir en bucle y qué hacer al terminar
+  private routeShouldLoopFn: () => boolean = () => false;
+  private routeFinishedFn: (() => void) | null = null;
+
+  public setRouteAutoPlayHandlers(shouldLoop: () => boolean, onFinished: () => void): void {
+    this.routeShouldLoopFn = shouldLoop;
+    this.routeFinishedFn = onFinished;
+  }
+
+  public isRouteAutoPlaying(): boolean {
+    return this.inacapitoGuide.isAutoPlaying();
+  }
+
   private isFollowingInacapito = false;
   private readonly navigationFollowRadius = 16;
 
@@ -3255,8 +3268,13 @@ export class BabylonSceneService implements OnDestroy {
       this.isFollowingInacapito = true;
       this.isUserInteracting = false;
 
-      // Mostrar el primer segmento y notificar callback
-      this.showRouteStep(0, totalSegments, onSegmentDrawn);
+            // Recorrido automático: Inacapito camina todos los tramos y notifica cada paso
+      this.inacapitoGuide.startAutoPlay(
+        totalSegments,
+        onSegmentDrawn,
+        () => this.routeShouldLoopFn(),
+        () => this.routeFinishedFn?.()
+      );
 
       resolve();
     });

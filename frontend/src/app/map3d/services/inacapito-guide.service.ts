@@ -11,6 +11,25 @@ export const INACAPITO_DEFAULT_SCALE = 80;
 export const INACAPITO_SEDE_SCALE = 140;
 export const ROUTE_LINE_COLOR = new BABYLON.Color3(0.92, 0.12, 0.12);
 
+// ── Recorrido automático ─────────────────────────────────────────────────────
+/** Duración mínima de cada paso (caminata + pausa) antes de pasar al siguiente. */
+const AUTO_STEP_MIN_MS = 2000;
+/** Pausa mínima al llegar al final de un tramo, aunque la caminata haya sido larga. */
+const AUTO_ARRIVAL_PAUSE_MS = 350;
+/** Pausa al terminar el recorrido completo antes de repetirlo (cuando espera una confirmación). */
+const AUTO_LOOP_RESTART_MS = 2000;
+/** Pausa al terminar la ruta final antes de avisar que terminó. */
+const AUTO_FINISH_PAUSE_MS = 400;
+/** Tiempo sin tocar las flechas para que el recorrido automático se reanude. */
+const AUTO_RESUME_AFTER_MANUAL_MS = 4000;
+
+type SegmentCallback = (
+  segmentIndex: number,
+  totalSegments: number,
+  midpoint: BABYLON.Vector3,
+  isLast: boolean
+) => void;
+
 @Injectable({
   providedIn: 'root'
 })
@@ -45,6 +64,16 @@ export class InacapitoGuideService {
   private walkObserver: BABYLON.Observer<BABYLON.Scene> | null = null;
   private loopTimeoutId: any = null;
   private currentScene: BABYLON.Scene | null = null;
+
+  // Recorrido automático de la ruta completa
+  private autoPlay: {
+    total: number;
+    cb?: SegmentCallback;
+    shouldLoop: () => boolean;
+    onFinished?: () => void;
+  } | null = null;
+  private autoPlayPaused = false;
+  private autoPlayResumeTimerId: any = null;
 
   constructor(private ngZone: NgZone) {}
 
@@ -268,22 +297,118 @@ export class InacapitoGuideService {
     return this.activeDirection ? this.activeDirection.clone() : null;
   }
 
+  // ── Recorrido automático ───────────────────────────────────────────────────
+
+  /**
+   * Inicia el recorrido automático: Inacapito camina todos los tramos de la ruta, uno tras otro
+   * (cada paso dura al menos AUTO_STEP_MIN_MS), notificando cada paso con `onSegmentDrawn`.
+   * Al terminar el último tramo:
+   *  - si `shouldLoop()` es true (la ruta espera una confirmación del usuario) vuelve al inicio y repite;
+   *  - si no, se detiene en el destino y avisa con `onFinished`.
+   */
+  public startAutoPlay(
+    totalSegments: number,
+    onSegmentDrawn?: SegmentCallback,
+    shouldLoop: () => boolean = () => false,
+    onFinished?: () => void
+  ): void {
+    this.stopAutoPlay();
+    if (totalSegments < 1 || this.currentWorldPoints.length < 2) return;
+
+    this.autoPlay = { total: totalSegments, cb: onSegmentDrawn, shouldLoop, onFinished };
+    this.autoPlayPaused = false;
+    this.goToStep(0, totalSegments, onSegmentDrawn, 'auto');
+  }
+
+  /** Detiene el recorrido automático (Inacapito queda donde esté). */
+  public stopAutoPlay(): void {
+    this.autoPlay = null;
+    this.autoPlayPaused = false;
+    if (this.autoPlayResumeTimerId) {
+      clearTimeout(this.autoPlayResumeTimerId);
+      this.autoPlayResumeTimerId = null;
+    }
+  }
+
+  public isAutoPlaying(): boolean {
+    return this.autoPlay !== null;
+  }
+
+  /** El usuario tomó el control con las flechas: pausar el automático y reanudarlo si deja de tocarlas. */
+  private pauseAutoPlayForManual(): void {
+    if (!this.autoPlay) return;
+    this.autoPlayPaused = true;
+    if (this.autoPlayResumeTimerId) {
+      clearTimeout(this.autoPlayResumeTimerId);
+    }
+    this.autoPlayResumeTimerId = setTimeout(() => {
+      this.autoPlayResumeTimerId = null;
+      this.autoPlayPaused = false;
+    }, AUTO_RESUME_AFTER_MANUAL_MS);
+  }
+
+  /**
+   * Al llegar al final de un tramo, programa el paso siguiente (o el cierre / la repetición
+   * si era el último). Inacapito descansa de pie mientras espera, en vez de caminar en el lugar.
+   */
+  private scheduleAutoAdvance(stepIdx: number, walkStartMs: number): void {
+    const ap = this.autoPlay;
+    if (!ap) return;
+
+    const isLastStep = stepIdx + 1 >= ap.total;
+    const elapsed = performance.now() - walkStartMs;
+
+    let delay: number;
+    if (isLastStep) {
+      delay = ap.shouldLoop() ? AUTO_LOOP_RESTART_MS : AUTO_FINISH_PAUSE_MS;
+    } else {
+      delay = Math.max(AUTO_ARRIVAL_PAUSE_MS, AUTO_STEP_MIN_MS - elapsed);
+    }
+
+    if (delay >= 900 && this.activeAnimationGroup) {
+      this.activeAnimationGroup.stop();
+    }
+
+    this.loopTimeoutId = setTimeout(() => {
+      this.loopTimeoutId = null;
+      const current = this.autoPlay;
+      if (!current || this.autoPlayPaused || this.activeStepIndex !== stepIdx) return;
+
+      if (!isLastStep) {
+        this.goToStep(stepIdx + 1, current.total, current.cb, 'auto');
+        return;
+      }
+
+      if (current.shouldLoop()) {
+        this.goToStep(0, current.total, current.cb, 'auto');
+      } else {
+        const finished = current.onFinished;
+        this.stopAutoPlay();
+        finished?.();
+      }
+    }, delay);
+  }
+
   /**
    * Muestra y anima a Inacapito a lo largo del segmento indicado.
    * Mientras el usuario permanece en ese paso, Inacapito camina en bucle
    * demostrando la dirección. Al avanzar al siguiente paso, Inacapito
    * cambia al nuevo tramo inmediatamente.
+   *
+   * Con el recorrido automático activo, el último tramo también se camina (antes Inacapito
+   * saltaba al destino y se quedaba quieto). `source` indica si el paso lo pidió el usuario
+   * con las flechas ('manual', pausa el automático unos segundos) o el propio recorrido ('auto').
    */
   public goToStep(
     stepIndex: number,
     totalSegments: number,
-    onSegmentDrawn?: (
-      segmentIndex: number,
-      totalSegments: number,
-      midpoint: BABYLON.Vector3,
-      isLast: boolean
-    ) => void
+    onSegmentDrawn?: SegmentCallback,
+    source: 'manual' | 'auto' = 'manual'
   ): void {
+    if (source === 'manual') {
+      this.pauseAutoPlayForManual();
+    }
+
     this.activeStepIndex = stepIndex;
     const clampedIdx = Math.max(0, Math.min(stepIndex, this.currentWorldPoints.length - 2));
     const isLast = (stepIndex + 1) >= totalSegments;
@@ -312,8 +437,8 @@ export class InacapitoGuideService {
 
     if (!this.activeRootNode) return;
 
-    if (isLast && totalSegments > 1) {
-      // Último paso: Inacapito se ubica en el destino y descansa de pie
+    if (isLast && totalSegments > 1 && !this.autoPlay) {
+      // Último paso (sin recorrido automático): Inacapito se ubica en el destino y descansa de pie
       this.stopCurrentWalk();
       this.activeRootNode.position.copyFrom(this.clampToBounds(to));
       if (this.activeAnimationGroup) {
@@ -327,8 +452,9 @@ export class InacapitoGuideService {
   }
 
   /**
-   * Anima a Inacapito caminando de 'from' a 'to'. Si el usuario no cambia de paso,
-   * al llegar a 'to' espera brevemente y repite el tramo para seguir indicando la ruta.
+   * Anima a Inacapito caminando de 'from' a 'to'. Con el recorrido automático activo, al llegar
+   * programa el paso siguiente. Si no (o si el usuario tomó el control con las flechas), espera
+   * brevemente y repite el tramo para seguir indicando la ruta.
    */
   private startSegmentWalk(from: BABYLON.Vector3, to: BABYLON.Vector3, expectedStepIdx: number): void {
     this.stopCurrentWalk();
@@ -356,7 +482,7 @@ export class InacapitoGuideService {
       ? Math.max(900, Math.min(3600, (distance / speed) * 1000))
       : Math.max(1200, Math.min(4500, (distance / speed) * 1000));
 
-    let startTime = performance.now();
+    const startTime = performance.now();
 
     this.walkObserver = scene.onBeforeRenderObservable.add(() => {
       // Verificar si el paso sigue siendo el actual
@@ -387,6 +513,12 @@ export class InacapitoGuideService {
       if (progress >= 1.0) {
         // Llegó al final del segmento
         this.stopCurrentWalk();
+
+        // Recorrido automático: pasar al siguiente tramo (o repetir / terminar si era el último)
+        if (this.autoPlay && !this.autoPlayPaused) {
+          this.scheduleAutoAdvance(expectedStepIdx, startTime);
+          return;
+        }
 
         // Si el usuario aún sigue en este paso, pausar un momento y reiniciar
         this.loopTimeoutId = setTimeout(() => {
@@ -464,6 +596,7 @@ export class InacapitoGuideService {
    * Limpia y desecha todos los meshes y animaciones activas.
    */
   public clear(): void {
+    this.stopAutoPlay();
     this.stopCurrentWalk();
     this.activeDirection = null;
 

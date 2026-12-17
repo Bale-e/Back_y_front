@@ -4,9 +4,10 @@
 <div class="map-body">
   <div class="view-3d">
     <!-- Componente de búsqueda superior -->
-    <app-map-search
+     <app-map-search
       [destinations]="destinations"
       [statusText]="searchStatus"
+      [class.route-hidden]="navStepsVisible"
       (destinationSelected)="onDestinationSelected($event)"
       (searchCleared)="onSearchCleared()"
     ></app-map-search>
@@ -15,6 +16,7 @@
     <div
       class="current-location-badge"
       [ngClass]="'location-badge--' + currentBuilding.toLowerCase()"
+      [class.route-hidden]="navStepsVisible"
       (click)="$event.stopPropagation()"
     >
       <div class="location-badge__building">
@@ -65,6 +67,13 @@
 
       <div class="nav-steps-header">
         <span class="nav-steps-title">🗺️ Indicaciones</span>
+        <button
+          type="button"
+          class="nav-steps-close"
+          (click)="cancelRoute()"
+          title="Cancelar ruta"
+          aria-label="Cancelar ruta"
+        >✕</button>
       </div>
       <div
         *ngFor="let step of navSteps; let i = index"

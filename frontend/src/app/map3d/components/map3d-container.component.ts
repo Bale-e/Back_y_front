@@ -342,6 +342,12 @@ export class Map3dContainerComponent implements AfterViewInit, OnDestroy {
           this.cd.detectChanges();
         }
       });
+      // Recorrido automático de Inacapito: repetir en bucle mientras la ruta espera una confirmación
+      // (entrar al edificio, subir escalera...) y cerrar el panel al terminar la ruta final.
+      this.babylonSceneService.setRouteAutoPlayHandlers(
+        () => !!this.pendingFloorResolve,
+        () => this.onRouteAutoPlayFinished()
+      );
     }
 
     this.subscriptions.add(
@@ -1503,8 +1509,11 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     });
 
     // Si hay etiqueta de fase (multi-piso), añadir tarjeta de fase al inicio
+    // En celular no se muestra la tarjeta final "Has llegado a tu destino" (si hay más de un paso):
+    // la tarjeta anterior queda activa durante el último tramo.
+    const visibleSteps = (this.isCompactView && steps.length > 1) ? steps.slice(0, -1) : steps;
     const phaseStep = phaseLabel ? [{ icon: '🏢', text: phaseLabel, done: false, active: false }] : [];
-    this.navSteps = [...phaseStep, ...steps];
+    this.navSteps = [...phaseStep, ...visibleSteps];
     this.navStepsVisible = true;
 
     // Reiniciar el índice de segmento activo para la navegación manual
@@ -1556,8 +1565,9 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
           // Hay una transición de piso esperando: activar el botón verde
           // en lugar de marcar los pasos como completados.
           this.navPendingFloorTransition = true;
-        } else {
-          // Ruta normal sin cambio de piso: marcar todos como completados.
+        } else if (!this.babylonSceneService.isRouteAutoPlaying()) {
+          // Ruta normal sin cambio de piso y sin recorrido automático: marcar todos como completados.
+          // Con recorrido automático el cierre lo hace onRouteAutoPlayFinished al terminar de caminar
           setTimeout(() => {
             this.navSteps = this.navSteps.map(s => ({ ...s, done: true, active: false }));
             this.cd.detectChanges();
@@ -1581,6 +1591,24 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     this.activeSegmentCb = cb;
 
     return cb;
+  }
+  /** Fin del recorrido automático de la ruta final: marca los pasos como completados y cierra el panel. */
+  private onRouteAutoPlayFinished(): void {
+    // Si la ruta espera una confirmación (entrar al edificio, subir escalera) no se cierra nada
+    if (this.pendingFloorResolve) return;
+
+    this.navSteps = this.navSteps.map(s => ({ ...s, done: true, active: false }));
+    const doneSteps = this.navSteps;
+    this.cd.detectChanges();
+
+    setTimeout(() => {
+      if (this.navSteps !== doneSteps) return; // el usuario empezó otra ruta mientras tanto
+      this.clearNavSteps();
+      this.babylonSceneService.clearGuideArrows();
+      this.babylonSceneService.clearDestinationMarker();
+      this.babylonSceneService.zoomOutToBuildingOverview();
+      this.cd.detectChanges();
+    }, 1500);
   }
 
   /** Avanza al siguiente segmento de la ruta (navegación manual).
@@ -1616,6 +1644,10 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
  /** Total real de tramos de la ruta en pantalla: el mismo que usan las flechas, así el contador nunca se pasa. */
   public get routeSegmentTotal(): number {
     return Math.max(this.babylonSceneService.getRouteSegmentCount(), this.currentRouteSegment + 1);
+  }
+    /** Vista de celular (mismo corte que los estilos @media (max-width: 600px)). */
+  private get isCompactView(): boolean {
+    return typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches;
   }
   /** Indica si hay un paso anterior al que retroceder */
   public get canNavPrev(): boolean {
@@ -1683,6 +1715,17 @@ async onMeshPicked(meshName: string, pickResult?: any): Promise<void> {
     this.clearNavSteps();
     this.babylonSceneService.clearGuideArrows();
     this.babylonSceneService.clearDestinationMarker();
+  }
+  /**
+  * Cancela la ruta en curso desde el botón ✕ del panel de indicaciones.
+  * En celular el buscador se oculta mientras hay ruta, así que la salida es desde aquí.
+  */
+  public cancelRoute(): void {
+    this.onSearchCleared();
+    // Si la ruta esperaba confirmar un cambio de piso o edificio, ese flujo queda detenido:
+    // se libera el bloqueo para que el selector de pisos siga funcionando.
+    this.isMultiFloorNavigating = false;
+    this.cd.detectChanges();
   }
 
   onZoomIn(): void {

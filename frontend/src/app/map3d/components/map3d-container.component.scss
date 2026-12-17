@@ -1476,29 +1476,182 @@
     height: 100dvh; // sin el -64px: no hay cabecera y ese margen dejaba la franja negra
   }
 }
-// ── Celular: sin tarjetas paso a paso, solo las flechas para continuar la ruta ──
+// Botón de cancelar ruta: solo se usa en celular (ahí el buscador se oculta mientras hay ruta)
+.nav-steps-close {
+  display: none;
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  CELULAR: al iniciar una ruta, las indicaciones ocupan el lugar del buscador y del cartel de Sede.
+//  Fondos SÓLIDOS (sin transparencia): el color del mapa de atrás no puede afectar la legibilidad.
+//  El estado de cada paso se distingue por borde y color de texto.
+// ══════════════════════════════════════════════════════════════════════════
 @media (max-width: 600px) {
-  .nav-steps-header,
-  .nav-step-card {
+  app-map-search.route-hidden,
+  .current-location-badge.route-hidden {
     display: none;
   }
 
-  // El panel ya no tapa el mapa: solo el indicador de etapas y las flechas reciben toques,
-  // así el pellizco y el giro funcionan también por esa zona
   .nav-steps-panel {
-    max-height: none;
-    overflow: visible;
-    pointer-events: none;
+    top: 8px;
+    left: 8px;
+    right: 60px; // deja libre el botón de menú de arriba a la derecha
+    gap: 4px;
+    max-height: 34vh;
+    max-height: 34dvh;
+    overscroll-behavior: contain;
+
+    > * {
+      flex-shrink: 0;
+    }
   }
 
+  // Bloques del panel: fondo sólido y sin desenfoque
+  .nav-steps-header,
   .nav-route-stepper,
   .nav-step-controls {
-    pointer-events: auto;
+    background: #0b101c;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
   }
 
-  // Flechas compactas y centradas
+  // Encabezado con botón para cancelar la ruta
+  .nav-steps-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px 2px 10px;
+    border-radius: 10px;
+  }
+
+  .nav-steps-title {
+    font-size: 0.64rem;
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .nav-steps-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 0.8rem;
+    line-height: 1;
+    cursor: pointer;
+
+    &:active {
+      background: rgba(255, 80, 80, 0.3);
+      color: #ffffff;
+    }
+  }
+
+  // Indicador de etapas compacto
+  .nav-route-stepper {
+    padding: 4px 8px;
+    border-radius: 10px;
+
+    .stepper-item .stepper-dot {
+      width: 18px;
+      height: 18px;
+      font-size: 0.62rem;
+    }
+
+    .stepper-item .stepper-label {
+      font-size: 0.56rem;
+      max-width: 62px;
+      color: rgba(255, 255, 255, 0.7);
+    }
+
+    .stepper-item.is-done .stepper-label {
+      color: #86a89a;
+    }
+
+    .stepper-line {
+      margin-bottom: 12px;
+    }
+  }
+
+  // Tarjetas de indicaciones: pequeñas, con fondo sólido y texto completo (sin cortarlo)
+  .nav-step-card {
+    padding: 5px 9px;
+    gap: 7px;
+    border-radius: 9px;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    white-space: normal;
+    background: #121a2b;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #d5deec;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+
+    .nav-step-icon {
+      font-size: 0.85rem;
+    }
+
+    .nav-step-check {
+      font-size: 0.7rem;
+      color: #4ade80;
+    }
+  }
+
+  // Paso activo: marrón oscuro, borde naranja, texto blanco
+  .nav-step-card.is-active {
+    background: #2d1708;
+    border-color: #ff8a3d;
+    color: #ffffff;
+    font-weight: 700;
+    box-shadow: 0 0 0 1px rgba(255, 138, 61, 0.35), 0 3px 8px rgba(0, 0, 0, 0.4);
+  }
+
+  // Paso completado: verde oscuro, texto atenuado pero legible
+  .nav-step-card.is-done {
+    background: #0f2419;
+    border-color: rgba(74, 222, 128, 0.45);
+    color: #a9c9b4;
+    font-style: normal;
+  }
+
+  // Último tramo activo
+  .nav-step-card.is-last.is-active {
+    background: #0c2b1b;
+    border-color: #34d399;
+    color: #a7f3d0;
+    box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.3), 0 3px 8px rgba(0, 0, 0, 0.4);
+  }
+
+  // Flechas de avance
   .nav-step-controls {
-    align-self: center;
-    width: min(100%, 300px);
+    padding: 4px 6px;
+    border-radius: 10px;
+    margin-top: 0;
+  }
+
+  .nav-step-controls.pending-floor {
+    background: #0a1f14;
+    border-color: rgba(105, 240, 174, 0.6);
+  }
+
+  .nav-arrow-btn {
+    width: 42px;
+    height: 38px;
+    font-size: 1.2rem;
+  }
+
+  .nav-step-counter {
+    font-size: 0.74rem;
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .nav-floor-label {
+    font-size: 0.72rem;
+    white-space: normal;
   }
 }
