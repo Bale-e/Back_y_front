@@ -32,7 +32,7 @@
         <div
           class="dev-mascot-avatar"
           title="Mascota Oficial InaGo! (Clic para ampliar)"
-          (click)="openLightbox('assets/images/inago-mascota.jpg')">
+          (click)="openLightbox('assets/images/inago-mascota.jpg', undefined, 0, 'Inacapito — Mascota Oficial InaGo!', 'Guía interactivo 3D del campus INACAP Sede Renca')">
           <img
             src="assets/images/inago-mascota.jpg"
             alt="Mascota Oficial InaGo!"
@@ -98,7 +98,7 @@
             class="dev-avatar-large"
             [style.background]="dev.avatarColor"
             [class.clickable]="dev.foto && !hasPhotoError(dev.id)"
-            (click)="dev.foto && !hasPhotoError(dev.id) ? openLightbox(dev.foto) : null"
+            (click)="dev.foto && !hasPhotoError(dev.id) ? openLightbox(dev.foto, undefined, 0, dev.nombre, dev.rol) : null"
             [title]="dev.foto ? 'Clic para ampliar foto' : dev.nombre">
             <img
               *ngIf="dev.foto && !hasPhotoError(dev.id)"
@@ -145,8 +145,341 @@
         <div class="dev-description-box">
           <h4 class="dev-section-title">Aporte en el Proyecto</h4>
           <p class="dev-description-text">{{ dev.descripcion }}</p>
+          <div *ngIf="dev.especialidades?.length" class="dev-tags">
+            <span *ngFor="let tag of dev.especialidades" class="dev-tag">{{ tag }}</span>
+          </div>
         </div>
       </section>
+
+      <!-- Métricas Visuales (KPIs) -->
+      <section *ngIf="dev.metricasVisuales?.length" class="dev-kpi-grid">
+        <div *ngFor="let m of dev.metricasVisuales" class="dev-kpi-card">
+          <div class="dev-kpi-card__top">
+            <span class="dev-kpi-value" [style.color]="m.color">{{ m.valor }}</span>
+            <span class="dev-kpi-pct">{{ m.progreso }}%</span>
+          </div>
+          <span class="dev-kpi-label">{{ m.etiqueta }}</span>
+          <div class="dev-kpi-bar">
+            <div
+              class="dev-kpi-bar__fill"
+              [style.width.%]="m.progreso"
+              [style.background]="m.color">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Demostración Visual Interactiva según Integrante -->
+      <section *ngIf="dev.visualTipo" class="dev-showcase-section">
+        <div class="dev-showcase-header">
+          <h4 class="dev-section-title">✨ Demostración Interactiva en el Mapa</h4>
+          <span class="dev-showcase-pill">Toca para explorar</span>
+        </div>
+
+        <!-- 1. VALENTINA: Simulador Interactivo de Ruta A* & Arquitectura Hexagonal -->
+        <div *ngIf="dev.visualTipo === 'rutas-3d'" class="dev-visual-board dev-visual-board--purple">
+          <div class="route-sim">
+            <div class="route-sim__header">
+              <span class="route-sim__badge">🧭 Simulador de Ruta Óptima A*</span>
+              <div class="dev-pill-switch">
+                <button
+                  *ngFor="let sc of routeScenarios; let i = index"
+                  type="button"
+                  class="dev-pill-btn"
+                  [class.active]="activeRouteIdx() === i"
+                  (click)="selectRouteScenario(i)">
+                  {{ sc.titulo }}
+                </button>
+              </div>
+            </div>
+
+            <div class="route-sim__meta-bar">
+              <span>{{ activeRouteScenario.meta }}</span>
+              <button type="button" class="route-step-next" (click)="nextRouteStep()">
+                Paso {{ activeRouteStep() + 1 }}/{{ activeRouteScenario.pasos.length }} · Avanzar ▸
+              </button>
+            </div>
+
+            <div class="route-sim__track">
+              <ng-container *ngFor="let paso of activeRouteScenario.pasos; let i = index">
+                <button
+                  type="button"
+                  class="route-node"
+                  [class.route-node--start]="i === 0"
+                  [class.route-node--goal]="i === activeRouteScenario.pasos.length - 1"
+                  [class.active]="activeRouteStep() === i"
+                  (click)="selectRouteStep(i)">
+                  <span class="route-node__dot">{{ paso.icono }}</span>
+                  <span class="route-node__name">{{ paso.nombre }}</span>
+                  <span class="route-node__sub">{{ paso.sub }}</span>
+                </button>
+                <div *ngIf="i < activeRouteScenario.pasos.length - 1" class="route-wire">
+                  <span class="route-runner"></span>
+                </div>
+              </ng-container>
+            </div>
+
+            <div class="route-step-detail">
+              <strong>{{ activeRouteScenario.pasos[activeRouteStep()].icono }} {{ activeRouteScenario.pasos[activeRouteStep()].nombre }}:</strong>
+              <span>{{ activeRouteScenario.pasos[activeRouteStep()].detalle }}</span>
+            </div>
+          </div>
+
+          <div class="hex-layers">
+            <button
+              *ngFor="let layer of hexLayers; let i = index"
+              type="button"
+              class="hex-layer"
+              [class.active]="activeHexIdx() === i"
+              [style.borderLeftColor]="layer.color"
+              (click)="activeHexIdx.set(i)">
+              {{ layer.titulo }}
+            </button>
+          </div>
+          <div class="hex-detail-bar" [style.borderColor]="hexLayers[activeHexIdx()].color">
+            <code>{{ hexLayers[activeHexIdx()].archivo }}</code>
+            <span>{{ hexLayers[activeHexIdx()].detalle }}</span>
+          </div>
+        </div>
+
+        <!-- 2. JANIER: Explorador Interactivo 3D (F, G, H, J, K, L, M) + Modos Cámara/HUD -->
+        <div *ngIf="dev.visualTipo === 'visor-colores'" class="dev-visual-board dev-visual-board--blue">
+          <div *ngIf="dev.paletaEdificios?.length" class="palette-box">
+            <div class="palette-box__head">
+              <span>🏛️ Edificios Integrados en 3D (F, G, H, J, K, L, M)</span>
+              <span class="palette-box__legend">Toca un edificio para ver su modelo 3D</span>
+            </div>
+            <div class="palette-grid">
+              <button
+                *ngFor="let b of dev.paletaEdificios"
+                type="button"
+                class="palette-chip"
+                [class.active]="activeJanierBuildingId() === b.id"
+                [style.borderColor]="activeJanierBuildingId() === b.id ? b.color : 'rgba(255,255,255,0.14)'"
+                [style.boxShadow]="activeJanierBuildingId() === b.id ? '0 4px 16px ' + b.glow : 'none'"
+                (click)="selectJanierBuilding(b.id)">
+                <span class="palette-chip__swatch" [style.background]="b.color">{{ b.id }}</span>
+                <span class="palette-chip__text">Edif. {{ b.id }}</span>
+                <span *ngIf="b.badge" class="palette-chip__new">{{ b.badge }}</span>
+              </button>
+            </div>
+            <p class="palette-box__note">
+              Base previa (A–E) sin cambios · Accesos exteriores desde Sede calibrados en A, B, H y J.
+            </p>
+          </div>
+
+          <!-- Visor Previo 3D en Vivo del Edificio Seleccionado -->
+          <div *ngIf="activeJanierBuilding as bld" class="building-stage">
+            <div
+              class="building-stage__media"
+              role="button"
+              tabindex="0"
+              (click)="openLightbox(bld.imagen3d, undefined, 0, bld.nombre + ' · Modelo 3D', bld.detalle)"
+              (keydown.enter)="openLightbox(bld.imagen3d, undefined, 0, bld.nombre + ' · Modelo 3D', bld.detalle)">
+              <img [src]="bld.imagen3d" [alt]="bld.nombre + ' 3D'" class="building-stage__img" />
+              <span class="building-stage__chip" [style.background]="bld.color">{{ bld.id }}</span>
+              <span class="building-stage__zoom">🔍 Ampliar 3D</span>
+            </div>
+            <div class="building-stage__info">
+              <div class="building-stage__title-row">
+                <h5>{{ bld.nombre }}</h5>
+                <span class="building-stage__dot" [style.background]="bld.color"></span>
+              </div>
+              <p class="building-stage__desc">{{ bld.detalle }}</p>
+              <div class="building-stage__floors">
+                <span *ngFor="let piso of bld.pisos" class="building-stage__floor-pill">{{ piso }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Switcher Interactivo de Controles HUD y Cámara 3D -->
+          <div class="hud-interactive">
+            <div class="dev-pill-switch">
+              <button type="button" class="dev-pill-btn" [class.active]="activeJanierHudTab() === 0" (click)="activeJanierHudTab.set(0)">
+                🎥 GPS Inacapito
+              </button>
+              <button type="button" class="dev-pill-btn" [class.active]="activeJanierHudTab() === 1" (click)="activeJanierHudTab.set(1)">
+                🧭 Brújula &amp; Suelo
+              </button>
+              <button type="button" class="dev-pill-btn" [class.active]="activeJanierHudTab() === 2" (click)="activeJanierHudTab.set(2)">
+                🎛️ Grilla &amp; Sticky
+              </button>
+            </div>
+
+            <div *ngIf="activeJanierHudTab() === 0" class="hud-live-card">
+              <div class="hud-gps-badge">LOOK AHEAD · +2.0u</div>
+              <div class="hud-mockup__info">
+                <strong>Seguimiento Automático sobre Inacapito</strong>
+                <span>La cámara interpola suavemente (<code>Lerp 0.08</code>) mirando en dirección al avance y se aleja al llegar a la meta.</span>
+              </div>
+            </div>
+
+            <div *ngIf="activeJanierHudTab() === 1" class="hud-live-card">
+              <div class="hud-compass">
+                <div class="hud-compass__needle"></div>
+                <span>N</span>
+              </div>
+              <div class="hud-mockup__info">
+                <strong>Brújula 1-Toque + Límites sobre el Suelo</strong>
+                <span><code>beta</code> bloqueado entre <code>0.08</code> y <code>1.41 rad</code> (<code>target.y &gt;= 0</code>) para no atravesar el piso nunca.</span>
+              </div>
+            </div>
+
+            <div *ngIf="activeJanierHudTab() === 2" class="hud-live-card">
+              <div class="hud-step-pill">
+                <span>🚶 Paso 2 / 4</span>
+                <span class="hud-step-arrows">← →</span>
+              </div>
+              <div class="hud-mockup__info">
+                <strong>Panel Sticky de Ruta + Grilla Rápida</strong>
+                <span>Controles fijos al desplazarse en móvil y selector directo de edificios y pisos en grilla compacta.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. VICENTE: Explorador Firestore + Seguridad + Simulador Móvil Interactivo -->
+        <div *ngIf="dev.visualTipo === 'datos-movil'" class="dev-visual-board dev-visual-board--emerald">
+          <div class="db-mobile-grid">
+            <div class="db-schema-box">
+              <div class="db-schema-head">
+                <span class="db-schema-title">🔥 Explorador Firestore &amp; AdminAuth</span>
+                <span class="db-schema-badge">{{ activeFirestoreCollection.badge }}</span>
+              </div>
+
+              <div class="dev-pill-switch">
+                <button
+                  *ngFor="let col of firestoreCollections; let i = index"
+                  type="button"
+                  class="dev-pill-btn dev-pill-btn--emerald"
+                  [class.active]="activeDbTabIdx() === i"
+                  (click)="activeDbTabIdx.set(i)">
+                  {{ col.nombre }}
+                </button>
+              </div>
+
+              <div class="db-json-card">
+                <p class="db-json-note">{{ activeFirestoreCollection.nota }}</p>
+                <div *ngFor="let field of activeFirestoreCollection.campos" class="db-kv-row">
+                  <span class="db-kv-key">{{ field.clave }}:</span>
+                  <code class="db-kv-val">{{ field.valor }}</code>
+                </div>
+              </div>
+            </div>
+
+            <div class="phone-mockup" aria-label="Vista previa móvil interactiva">
+              <div class="phone-mockup__notch"></div>
+              <div class="phone-tabs">
+                <button type="button" class="phone-tab-btn" [class.active]="activePhoneTabIdx() === 0" (click)="activePhoneTabIdx.set(0)">Buscador</button>
+                <button type="button" class="phone-tab-btn" [class.active]="activePhoneTabIdx() === 1" (click)="activePhoneTabIdx.set(1)">Ruta</button>
+                <button type="button" class="phone-tab-btn" [class.active]="activePhoneTabIdx() === 2" (click)="activePhoneTabIdx.set(2)">Loop</button>
+              </div>
+
+              <div class="phone-mockup__screen">
+                <ng-container *ngIf="activePhoneTabIdx() === 0">
+                  <div class="phone-ui-search">🔍 "Sala C204" · Edif. C</div>
+                  <div class="phone-ui-steps">
+                    <div class="phone-ui-step phone-ui-step--done">🏛️ Edificio C · Piso 2</div>
+                    <div class="phone-ui-step phone-ui-step--active">📍 Coords: (-2.40, 0.41, 4.85)</div>
+                    <div class="phone-ui-controls">Trazar Ruta 3D ▸</div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngIf="activePhoneTabIdx() === 1">
+                  <div class="phone-ui-search">🧭 En camino · C204</div>
+                  <div class="phone-ui-map">
+                    <span class="phone-ui-dot"></span>
+                    <span class="phone-ui-line"></span>
+                    <span class="phone-ui-inacapito">🏃</span>
+                  </div>
+                  <div class="phone-ui-steps">
+                    <div class="phone-ui-step phone-ui-step--done">✓ Salida Edif. A</div>
+                    <div class="phone-ui-step phone-ui-step--active">➡️ Sigue el pasillo</div>
+                    <div class="phone-ui-controls">← &nbsp; 2 / 3 &nbsp; →</div>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngIf="activePhoneTabIdx() === 2">
+                  <div class="phone-ui-search">🔁 Modo Loop Continuo</div>
+                  <div class="phone-ui-map">
+                    <span class="phone-ui-inacapito">🏃</span>
+                    <span class="phone-ui-line"></span>
+                    <span class="phone-ui-dot"></span>
+                  </div>
+                  <div class="phone-ui-steps">
+                    <div class="phone-ui-step phone-ui-step--done">Cambio de edificio</div>
+                    <div class="phone-ui-step phone-ui-step--active">Recorrido activo mientras confirmas</div>
+                  </div>
+                </ng-container>
+              </div>
+              <span class="phone-mockup__caption">Vista Móvil 100dvh · Fondo Sólido</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sección Extra: Galería Visual del Mapa y Renders 3D (clic para ampliar con navegación) -->
+      <section *ngIf="dev.evidenciasVisuales?.length" class="dev-showcase-section">
+        <div class="dev-showcase-header">
+          <h4 class="dev-section-title">📸 Galería Visual en el Mapa y 3D</h4>
+          <span class="dev-showcase-hint">{{ dev.evidenciasVisuales?.length }} imágenes · Clic para ampliar</span>
+        </div>
+        <div class="dev-evidence-grid">
+          <article
+            *ngFor="let ev of dev.evidenciasVisuales; let idx = index"
+            class="dev-evidence-card"
+            role="button"
+            tabindex="0"
+            (click)="openLightbox(ev.imagen, dev.evidenciasVisuales, idx)"
+            (keydown.enter)="openLightbox(ev.imagen, dev.evidenciasVisuales, idx)"
+            [attr.aria-label]="'Ampliar captura: ' + ev.titulo">
+            <div class="dev-evidence-media">
+              <img [src]="ev.imagen" [alt]="ev.titulo" class="dev-evidence-img" loading="lazy" />
+              <span class="dev-evidence-badge">{{ ev.etiqueta }}</span>
+              <span class="dev-evidence-zoom">🔍 Ampliar</span>
+            </div>
+            <div class="dev-evidence-info">
+              <h5 class="dev-evidence-title">{{ ev.titulo }}</h5>
+              <p class="dev-evidence-sub">{{ ev.subtitulo }}</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Sección Extra: Aportes Clave en el Mapa (Valentina, Janier, Vicente) -->
+      <section *ngIf="dev.aportesMapa?.length" class="dev-showcase-section">
+        <div class="dev-showcase-header">
+          <h4 class="dev-section-title">⚡ Qué Construyó en el Mapa</h4>
+          <span class="dev-showcase-pill">{{ dev.aportesMapa?.length }} Módulos</span>
+        </div>
+        <div class="dev-highlights-grid">
+          <article *ngFor="let item of dev.aportesMapa" class="dev-highlight-card">
+            <div class="dev-highlight-card__icon">{{ item.icono }}</div>
+            <div class="dev-highlight-card__body">
+              <h5 class="dev-highlight-card__title">{{ item.titulo }}</h5>
+              <p class="dev-highlight-card__desc">{{ item.detalle }}</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Código Real Implementado (colapsable para mantener el foco visual) -->
+      <details *ngIf="dev.codigoDestacado?.length" class="dev-code-accordion">
+        <summary class="dev-code-accordion__summary">
+          <span>💻 Ver código real implementado ({{ dev.codigoDestacado?.length }} fragmentos)</span>
+          <span class="dev-code-accordion__chevron">▾</span>
+        </summary>
+        <div class="dev-code-list">
+          <article *ngFor="let snip of dev.codigoDestacado" class="dev-code-card">
+            <div class="dev-code-card__header">
+              <span class="dev-code-file">📄 {{ snip.archivo }}</span>
+              <span class="dev-code-lang">{{ snip.lenguaje }}</span>
+            </div>
+            <p class="dev-code-summary">{{ snip.resumen }}</p>
+            <pre class="dev-code-pre"><code>{{ snip.codigo }}</code></pre>
+          </article>
+        </div>
+      </details>
 
       <!-- Sección Extra: Edificios Modelados (Exclusivo de Tomas Palma) -->
       <section *ngIf="dev.edificiosModelados?.length" class="dev-buildings-section">
@@ -197,7 +530,7 @@
   </aside>
 </div>
 
-<!-- Visor Lightbox para fotos ampliadas -->
+<!-- Visor Lightbox Interactivo para fotos y renders 3D -->
 <div
   *ngIf="lightboxImage()"
   class="dev-lightbox"
@@ -213,10 +546,39 @@
       aria-label="Cerrar visor de foto">
       &times;
     </button>
+
+    <button
+      *ngIf="lightboxGallery().length > 1"
+      type="button"
+      class="dev-lightbox__nav dev-lightbox__nav--prev"
+      (click)="stepLightbox(-1)"
+      aria-label="Imagen anterior">
+      ‹
+    </button>
+
     <img
       [src]="lightboxImage()!"
-      alt="Foto ampliada"
+      [alt]="lightboxTitle() || 'Foto ampliada'"
       class="dev-lightbox__img"
     />
+
+    <button
+      *ngIf="lightboxGallery().length > 1"
+      type="button"
+      class="dev-lightbox__nav dev-lightbox__nav--next"
+      (click)="stepLightbox(1)"
+      aria-label="Imagen siguiente">
+      ›
+    </button>
+
+    <div *ngIf="lightboxTitle() || lightboxGallery().length > 1" class="dev-lightbox__caption">
+      <div class="dev-lightbox__caption-text">
+        <strong *ngIf="lightboxTitle()">{{ lightboxTitle() }}</strong>
+        <span *ngIf="lightboxSubtitle()">{{ lightboxSubtitle() }}</span>
+      </div>
+      <span *ngIf="lightboxGallery().length > 1" class="dev-lightbox__counter">
+        {{ lightboxIndex() + 1 }} / {{ lightboxGallery().length }}
+      </span>
+    </div>
   </div>
 </div>
